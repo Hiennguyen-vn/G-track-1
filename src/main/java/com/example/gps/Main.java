@@ -1,6 +1,7 @@
 package com.example.gps;
 
 import com.example.gps.algo.GpsKalmanSmoother;
+import com.example.gps.algo.SpeedOutlierFilter;
 import com.example.gps.algo.StayPointClusterer;
 import com.example.gps.algo.StayPointDetector;
 import com.example.gps.model.FrequentLocation;
@@ -45,6 +46,11 @@ public class Main {
     private static final double KF_PROCESS_NOISE = 0.01;
     private static final double KF_MEASUREMENT_STD = 8.0;
 
+    // Tang 1 - loc outlier theo toc do: vuot 30 m/s (~108 km/h) coi la nhieu thô
+    private static final double MAX_SPEED_MPS = 30.0;
+    // Xac suat inject nhieu thô vao du lieu mo phong (de demo buoc loc toc do)
+    private static final double OUTLIER_PROBABILITY = 0.001;
+
     // DBSCAN: lan can 100m, toi thieu 2 lan ghe de thanh "diem thuong den"
     private static final double DBSCAN_EPS_M = 100.0;
     private static final int DBSCAN_MIN_PTS = 2;
@@ -57,8 +63,9 @@ public class Main {
     public static void main(String[] args) throws IOException {
         Files.createDirectories(OUT_DIR);
 
-        // 1) Sinh du lieu mo phong
+        // 1) Sinh du lieu mo phong (co inject mot it nhieu thô de demo loc toc do)
         SimulatedDataGenerator generator = new SimulatedDataGenerator(SEED);
+        generator.setOutlierProbability(OUTLIER_PROBABILITY);
         List<GpsPoint> simulated = generator.generate(START_DATE, DAYS);
         JsonIO.writePoints(RAW_JSON, simulated);
         System.out.printf("[1] Da sinh %,d diem GPS mo phong (%d ngay) -> %s%n",
@@ -68,16 +75,23 @@ public class Main {
         List<GpsPoint> rawPoints = JsonIO.readPoints(RAW_JSON);
         System.out.printf("[2] Doc lai %,d diem tu JSON%n", rawPoints.size());
 
+        // 2.4) TANG 1: loc outlier theo toc do (loai bo GPS "nhay") - chay TRUOC Kalman
+        SpeedOutlierFilter speedFilter = new SpeedOutlierFilter(MAX_SPEED_MPS);
+        List<GpsPoint> cleaned = speedFilter.filter(rawPoints);
+        System.out.printf("[2.4] Loc toc do (>%.0f m/s): loai %d diem outlier, con %,d diem%n",
+                MAX_SPEED_MPS, speedFilter.getRemovedCount(), cleaned.size());
+
         // 2.5) TIEN XU LY: lam tron nhieu bang Kalman Filter (van toc khong doi)
         GpsKalmanSmoother smoother = new GpsKalmanSmoother(KF_PROCESS_NOISE, KF_MEASUREMENT_STD);
-        List<GpsPoint> points = smoother.smooth(rawPoints);
+        List<GpsPoint> points = smoother.smooth(cleaned);
         JsonIO.writePoints(SMOOTHED_JSON, points);
         double jitterRaw = avgConsecutiveDistance(rawPoints);
+        double jitterClean = avgConsecutiveDistance(cleaned);
         double jitterSmooth = avgConsecutiveDistance(points);
         System.out.printf(
-                "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm -> %.2fm (giam %.0f%%) -> %s%n",
-                KF_PROCESS_NOISE, KF_MEASUREMENT_STD, jitterRaw, jitterSmooth,
-                (1 - jitterSmooth / jitterRaw) * 100.0, SMOOTHED_JSON.toAbsolutePath());
+                "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm (tho) -> %.2fm (sau loc toc do) -> %.2fm (sau Kalman) -> %s%n",
+                KF_PROCESS_NOISE, KF_MEASUREMENT_STD, jitterRaw, jitterClean, jitterSmooth,
+                SMOOTHED_JSON.toAbsolutePath());
 
         // 3) Phat hien diem dung (tren du lieu DA LAM TRON)
         StayPointDetector detector = new StayPointDetector(SP_DIST_M, SP_TIME_S);

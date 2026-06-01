@@ -7,15 +7,16 @@ Demo thuật toán **"Tìm địa điểm thường đến"** từ dữ liệu G
 ## Pipeline
 
 ```
-Sinh dữ liệu mô phỏng  ->  JSON  ->  Lọc nhiễu (Kalman)  ->  Phát hiện điểm dừng  ->  Gom cụm (DBSCAN)  ->  Địa điểm thường đến
-   (SimulatedData)              (GpsKalmanSmoother)       (StayPointDetector)        (StayPointClusterer)        (+ xuất SQL)
+Sinh dữ liệu  ->  JSON  ->  Lọc tốc độ (Tầng 1)  ->  Lọc nhiễu (Kalman)  ->  Phát hiện điểm dừng  ->  Gom cụm (DBSCAN)  ->  Địa điểm thường đến
+ (SimulatedData)        (SpeedOutlierFilter)     (GpsKalmanSmoother)     (StayPointDetector)      (StayPointClusterer)      (+ xuất SQL)
 ```
 
-1. **Sinh dữ liệu mô phỏng** — tạo quỹ đạo 1 thiết bị trong nhiều ngày (nhà / cơ quan / quán ăn / quán cà phê + các đoạn di chuyển), lấy mẫu mỗi 10 giây, có nhiễu GPS. Ghi ra JSON đúng format đầu vào.
-2. **Lọc nhiễu (Kalman Filter)** — làm trơn quỹ đạo bằng bộ lọc Kalman mô hình **vận tốc không đổi** (`GpsKalmanSmoother` + `KalmanFilterCV`), chạy 2 bộ lọc 1 chiều độc lập cho trục Đông/Bắc. Giảm ~30% nhiễu trên dữ liệu mô phỏng.
-3. **Phát hiện điểm dừng (stay-point detection)** — theo ý tưởng Li et al. (2008): gom các điểm liên tiếp nằm trong bán kính `distThreshold` và kéo dài tối thiểu `timeThreshold` thành một "điểm dừng".
-4. **Gom cụm (DBSCAN)** — gom các điểm dừng ở gần nhau (theo khoảng cách Haversine) thành các "địa điểm thường đến", kèm số lần ghé và tổng thời gian lưu trú.
-5. **Xuất kết quả** — in bảng ra màn hình và sinh file `INSERT` cho bảng `frequent_locations`.
+1. **Sinh dữ liệu mô phỏng** — tạo quỹ đạo 1 thiết bị trong nhiều ngày (nhà / cơ quan / quán ăn / quán cà phê + các đoạn di chuyển), lấy mẫu mỗi 10 giây, có nhiễu GPS (và một ít "nhiễu thô" để demo lọc tốc độ). Ghi ra JSON đúng format đầu vào.
+2. **Lọc tốc độ (Tầng 1)** — loại các điểm "nhảy" phi lý: nếu vận tốc giữa 2 điểm liên tiếp vượt ngưỡng (`MAX_SPEED_MPS`) thì coi là GPS glitch và bỏ (`SpeedOutlierFilter`). Chạy **trước** Kalman.
+3. **Lọc nhiễu (Kalman Filter)** — làm trơn quỹ đạo bằng bộ lọc Kalman mô hình **vận tốc không đổi** (`GpsKalmanSmoother` + `KalmanFilterCV`), chạy 2 bộ lọc 1 chiều độc lập cho trục Đông/Bắc.
+4. **Phát hiện điểm dừng (stay-point detection)** — theo ý tưởng Li et al. (2008): gom các điểm liên tiếp nằm trong bán kính `distThreshold` và kéo dài tối thiểu `timeThreshold` thành một "điểm dừng".
+5. **Gom cụm (DBSCAN)** — gom các điểm dừng ở gần nhau (theo khoảng cách Haversine) thành các "địa điểm thường đến", kèm số lần ghé và tổng thời gian lưu trú.
+6. **Xuất kết quả** — in bảng ra màn hình và sinh file `INSERT` cho bảng `frequent_locations`.
 
 ## Cấu trúc
 
@@ -27,6 +28,7 @@ src/main/java/com/example/gps/
 │   ├── StayPoint.java             # Điểm dừng
 │   └── FrequentLocation.java      # Địa điểm thường đến (1 cụm)
 ├── algo/
+│   ├── SpeedOutlierFilter.java    # Lọc outlier theo tốc độ (Tầng 1)
 │   ├── KalmanFilterCV.java        # Bộ lọc Kalman 1D (vận tốc không đổi)
 │   ├── GpsKalmanSmoother.java     # Làm trơn nhiễu GPS (2 trục Đông/Bắc)
 │   ├── StayPointDetector.java     # Phát hiện điểm dừng
@@ -51,7 +53,8 @@ mvn -q clean compile exec:java
 Kết quả mẫu (seed cố định, 7 ngày):
 
 ```
-[2.5] Loc Kalman (q=0.010, do_do=8m): nhieu trung binh 10.87m -> 7.58m (giam 30%)
+[2.4] Loc toc do (>30 m/s): loai 48 diem outlier, con 60,432 diem
+[2.5] Loc Kalman (q=0.010, do_do=8m): nhieu trung binh 12.74m (tho) -> 10.87m (sau loc toc do) -> 7.58m (sau Kalman)
 [3] Phat hien 33 diem dung (ban kinh 80m, toi thieu 15 phut)
 [4] Gom cum DBSCAN (eps 100m, minPts 2) -> 5 dia diem thuong den
 
@@ -65,14 +68,16 @@ Kết quả mẫu (seed cố định, 7 ngày):
 ```
 
 File sinh ra nằm trong thư mục `data/` (đã được `.gitignore`):
-- `gps_simulated.json` — dữ liệu GPS mô phỏng (có nhiễu).
-- `gps_smoothed.json` — dữ liệu sau khi lọc Kalman.
+- `gps_simulated.json` — dữ liệu GPS mô phỏng (có nhiễu + một ít nhiễu thô).
+- `gps_smoothed.json` — dữ liệu sau khi lọc tốc độ + Kalman.
 - `frequent_locations.sql` — lệnh `INSERT` để nạp vào PostgreSQL.
 
 ## Tham số chính (trong `Main.java`)
 
 | Tham số | Ý nghĩa | Mặc định |
 |---------|---------|----------|
+| `OUTLIER_PROBABILITY` | Xác suất inject nhiễu thô vào dữ liệu mô phỏng (để demo lọc tốc độ) | 0.001 |
+| `MAX_SPEED_MPS` | Ngưỡng tốc độ tối đa hợp lý; vượt → coi là outlier và loại | 30 (~108 km/h) |
 | `KF_PROCESS_NOISE` | Nhiễu quá trình `q` của Kalman (m²/s³) — nhỏ → mượt hơn, lớn → bám sát điểm đo | 0.01 |
 | `KF_MEASUREMENT_STD` | Sai số đo vị trí kỳ vọng (m) | 8 |
 | `SP_DIST_M` | Bán kính coi là "đứng yên một chỗ" (m) | 80 |
@@ -81,6 +86,8 @@ File sinh ra nằm trong thư mục `data/` (đã được `.gitignore`):
 | `DBSCAN_MIN_PTS` | Số lần ghé tối thiểu để thành "điểm thường đến" | 2 |
 
 > **Lưu ý chỉnh `q` (Kalman):** với `dt=10s`, `q` quá lớn (vd 1.0) khiến nhiễu quá trình ≈ 2500 m² lấn át sai số đo → gần như không làm trơn. Đối tượng phần lớn đứng yên nên `q` nhỏ (0.001–0.05) cho kết quả mượt tốt.
+
+> **Lưu ý đánh đổi của lọc tốc độ ở tần suất thưa:** ở `dt=10s`, một cú "nhảy" 300m chỉ tạo tốc độ 30 m/s. Nếu hạ ngưỡng quá thấp sẽ loại nhầm điểm di chuyển hợp lệ (vd ô tô 50 km/h ≈ 14 m/s); nếu để cao thì bỏ sót glitch nhỏ. Vì vậy lọc tốc độ chỉ bắt **outlier thô**; phần nhiễu nhỏ còn lại để Kalman xử lý.
 
 ## Hướng mở rộng
 

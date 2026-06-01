@@ -65,8 +65,20 @@ public class SimulatedDataGenerator {
     private final Random random;
     private int cumulativeSteps = 0;
 
+    /** Xac suat mot diem bi tro thanh nhieu thô (GPS "nhay"). 0 = tat. */
+    private double outlierProbability = 0.0;
+
     public SimulatedDataGenerator(long seed) {
         this.random = new Random(seed);
+    }
+
+    /**
+     * Bat che do inject nhieu thô (outlier) de demo buoc loc theo toc do.
+     *
+     * @param probability xac suat moi diem bi "nhay" vi tri (vi du 0.001)
+     */
+    public void setOutlierProbability(double probability) {
+        this.outlierProbability = probability;
     }
 
     /** Danh sach dia diem "su that" dung de doi chieu / kiem chung thuat toan. */
@@ -92,7 +104,30 @@ public class SimulatedDataGenerator {
                 generateWeekday(points, dayStart);
             }
         }
+        if (outlierProbability > 0) {
+            injectOutliers(points);
+        }
         return points;
+    }
+
+    /**
+     * Inject nhieu thô: voi xac suat {@code outlierProbability}, doi vi tri mot
+     * diem di mot khoang lon (100-1500m) de gia lap GPS "nhay". Dung de demo
+     * buoc {@link com.example.gps.algo.SpeedOutlierFilter}.
+     */
+    private void injectOutliers(List<GpsPoint> points) {
+        for (GpsPoint p : points) {
+            if (random.nextDouble() < outlierProbability) {
+                double jumpMeters = 500 + random.nextDouble() * 1500; // 500..2000m (nhieu thô ro ret)
+                double bearing = random.nextDouble() * 2 * Math.PI;
+                double dNorth = jumpMeters * Math.cos(bearing);
+                double dEast = jumpMeters * Math.sin(bearing);
+                double dLat = dNorth / 111_320.0;
+                double dLon = dEast / (111_320.0 * Math.cos(Math.toRadians(p.getViDo())));
+                p.setViDo(round(p.getViDo() + dLat, 6));
+                p.setKinhDo(round(p.getKinhDo() + dLon, 6));
+            }
+        }
     }
 
     // ---------------------------------------------------------------------
