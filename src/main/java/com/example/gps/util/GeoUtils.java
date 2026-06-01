@@ -32,4 +32,32 @@ public final class GeoUtils {
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         return EARTH_RADIUS_M * c;
     }
+
+    /**
+     * Chuyen (lat, lon) sang toa do met cuc bo (Dong, Bac) so voi diem goc
+     * (refLat, refLon), dung phep chieu phang gan dung (equirectangular).
+     * Phu hop cho khu vuc nho (vai km) nhu trong bai toan loc nhieu cuc bo.
+     *
+     * @return mang [east, north] tinh bang met
+     */
+    public static double[] toLocalEastNorth(double lat, double lon,
+                                            double refLat, double refLon) {
+        double refLatRad = Math.toRadians(refLat);
+        double east = Math.toRadians(lon - refLon) * Math.cos(refLatRad) * EARTH_RADIUS_M;
+        double north = Math.toRadians(lat - refLat) * EARTH_RADIUS_M;
+        return new double[]{east, north};
+    }
+
+    /**
+     * Phep nguoc lai cua {@link #toLocalEastNorth}: tu (Dong, Bac) ve (lat, lon).
+     *
+     * @return mang [lat, lon] tinh bang do
+     */
+    public static double[] fromLocalEastNorth(double east, double north,
+                                              double refLat, double refLon) {
+        double refLatRad = Math.toRadians(refLat);
+        double lat = refLat + Math.toDegrees(north / EARTH_RADIUS_M);
+        double lon = refLon + Math.toDegrees(east / (EARTH_RADIUS_M * Math.cos(refLatRad)));
+        return new double[]{lat, lon};
+    }
 }

@@ -1,5 +1,6 @@
 package com.example.gps;
 
+import com.example.gps.algo.GpsKalmanSmoother;
 import com.example.gps.algo.StayPointClusterer;
 import com.example.gps.algo.StayPointDetector;
 import com.example.gps.model.FrequentLocation;
@@ -38,12 +39,19 @@ public class Main {
     private static final double SP_DIST_M = 80.0;
     private static final long SP_TIME_S = 15 * 60;
 
+    // Kalman smoother (tien xu ly lam tron nhieu):
+    //   - processNoise q (m^2/s^3): lon -> bam sat do; nho -> muot hon
+    //   - measurementStd (m): sai so do vi tri ky vong
+    private static final double KF_PROCESS_NOISE = 0.01;
+    private static final double KF_MEASUREMENT_STD = 8.0;
+
     // DBSCAN: lan can 100m, toi thieu 2 lan ghe de thanh "diem thuong den"
     private static final double DBSCAN_EPS_M = 100.0;
     private static final int DBSCAN_MIN_PTS = 2;
 
     private static final Path OUT_DIR = Path.of("data");
     private static final Path RAW_JSON = OUT_DIR.resolve("gps_simulated.json");
+    private static final Path SMOOTHED_JSON = OUT_DIR.resolve("gps_smoothed.json");
     private static final Path FREQ_SQL = OUT_DIR.resolve("frequent_locations.sql");
 
     public static void main(String[] args) throws IOException {
@@ -57,10 +65,21 @@ public class Main {
                 simulated.size(), DAYS, RAW_JSON.toAbsolutePath());
 
         // 2) Doc lai tu file (mo phong luong doc du lieu that)
-        List<GpsPoint> points = JsonIO.readPoints(RAW_JSON);
-        System.out.printf("[2] Doc lai %,d diem tu JSON%n", points.size());
+        List<GpsPoint> rawPoints = JsonIO.readPoints(RAW_JSON);
+        System.out.printf("[2] Doc lai %,d diem tu JSON%n", rawPoints.size());
 
-        // 3) Phat hien diem dung
+        // 2.5) TIEN XU LY: lam tron nhieu bang Kalman Filter (van toc khong doi)
+        GpsKalmanSmoother smoother = new GpsKalmanSmoother(KF_PROCESS_NOISE, KF_MEASUREMENT_STD);
+        List<GpsPoint> points = smoother.smooth(rawPoints);
+        JsonIO.writePoints(SMOOTHED_JSON, points);
+        double jitterRaw = avgConsecutiveDistance(rawPoints);
+        double jitterSmooth = avgConsecutiveDistance(points);
+        System.out.printf(
+                "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm -> %.2fm (giam %.0f%%) -> %s%n",
+                KF_PROCESS_NOISE, KF_MEASUREMENT_STD, jitterRaw, jitterSmooth,
+                (1 - jitterSmooth / jitterRaw) * 100.0, SMOOTHED_JSON.toAbsolutePath());
+
+        // 3) Phat hien diem dung (tren du lieu DA LAM TRON)
         StayPointDetector detector = new StayPointDetector(SP_DIST_M, SP_TIME_S);
         List<StayPoint> stayPoints = detector.detect(points);
         System.out.printf("[3] Phat hien %d diem dung (ban kinh %.0fm, toi thieu %d phut)%n",
@@ -78,6 +97,20 @@ public class Main {
         // 6) Xuat SQL
         writeFrequentLocationsSql(locations, generator);
         System.out.printf("%n[5] Da xuat lenh INSERT -> %s%n", FREQ_SQL.toAbsolutePath());
+    }
+
+    /** Khoang cach trung binh giua cac diem lien tiep (m) - dung lam chi so muc nhieu. */
+    private static double avgConsecutiveDistance(List<GpsPoint> points) {
+        if (points == null || points.size() < 2) {
+            return 0.0;
+        }
+        double sum = 0.0;
+        for (int i = 1; i < points.size(); i++) {
+            GpsPoint a = points.get(i - 1);
+            GpsPoint b = points.get(i);
+            sum += GeoUtils.haversine(a.getViDo(), a.getKinhDo(), b.getViDo(), b.getKinhDo());
+        }
+        return sum / (points.size() - 1);
     }
 
     private static void printResults(List<FrequentLocation> locations,
