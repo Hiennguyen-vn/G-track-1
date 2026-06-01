@@ -37,6 +37,12 @@ src/main/java/com/example/gps/
 │   ├── GpsKalmanSmoother.java     # Làm trơn nhiễu GPS (2 trục Đông/Bắc)
 │   ├── StayPointDetector.java     # Phát hiện điểm dừng
 │   └── StayPointClusterer.java    # DBSCAN gom cụm
+├── service/
+│   └── FrequentPlacesPipeline.java # Pipeline dùng chung (CLI + API)
+├── api/                           # REST API (Spring Boot)
+│   ├── ApiApplication.java        # Điểm khởi động Spring Boot
+│   ├── FrequentPlacesController.java
+│   └── dto/                       # FrequentLocationDto, PipelineResponse
 ├── sim/
 │   └── SimulatedDataGenerator.java # Bộ sinh dữ liệu mô phỏng
 └── util/
@@ -95,6 +101,53 @@ File sinh ra nằm trong thư mục `data/` (đã được `.gitignore`):
 
 > **Lưu ý đánh đổi của lọc tốc độ ở tần suất thưa:** ở `dt=10s`, một cú "nhảy" 300m chỉ tạo tốc độ 30 m/s. Nếu hạ ngưỡng quá thấp sẽ loại nhầm điểm di chuyển hợp lệ (vd ô tô 50 km/h ≈ 14 m/s); nếu để cao thì bỏ sót glitch nhỏ. Vì vậy lọc tốc độ chỉ bắt **outlier thô**; phần nhiễu nhỏ còn lại để Kalman xử lý.
 
+## REST API (Spring Boot)
+
+Chạy API:
+
+```bash
+mvn spring-boot:run
+# hoac: mvn -DskipTests package && java -jar target/gps-frequent-places.jar
+```
+
+Endpoints:
+
+| Method | Đường dẫn | Mô tả |
+|--------|-----------|-------|
+| `GET`  | `/api/demo?days=7&seed=42` | Chạy pipeline trên dữ liệu **mô phỏng** sinh tại chỗ |
+| `POST` | `/api/frequent-places` | Nhận mảng `GpsPoint` (JSON) trong body, trả về địa điểm thường đến |
+
+Ví dụ:
+
+```bash
+curl "http://localhost:8080/api/demo?days=3"
+
+curl -X POST http://localhost:8080/api/frequent-places \
+     -H "Content-Type: application/json" \
+     -d @data/gps_simulated.json
+```
+
+Phản hồi (rút gọn):
+
+```json
+{
+  "rawCount": 25920,
+  "accuracyRemoved": 781,
+  "speedRemoved": 25,
+  "stayPointCount": 14,
+  "frequentLocationCount": 5,
+  "frequentLocations": [
+    { "clusterId": 1, "lat": 21.021180, "lon": 105.790680, "visitCount": 5, "totalDwellMinutes": 2790, "label": null }
+  ]
+}
+```
+
+> Pipeline được tách thành `service/FrequentPlacesPipeline` (thuần Java, không phụ thuộc framework) và **dùng chung** cho cả CLI (`Main`) lẫn REST API.
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml` tự động chạy `mvn test` (và `package`) trên **mỗi push** và **mỗi pull request**, dùng JDK 17 (Temurin) + cache Maven.
+
 ## Kiểm thử (unit test)
 
 Dự án dùng **JUnit 5**. Chạy toàn bộ test:
@@ -103,7 +156,7 @@ Dự án dùng **JUnit 5**. Chạy toàn bộ test:
 mvn test
 ```
 
-Bao phủ (17 test):
+Bao phủ (20 test):
 - `GeoUtilsTest` — Haversine (điểm trùng, 1° kinh tuyến, đối xứng) + chuyển đổi tọa độ cục bộ (round-trip).
 - `KalmanFilterCVTest` — hội tụ về phép đo hằng số; làm trơn nhiễu xen kẽ.
 - `GpsKalmanSmootherTest` — giảm nhiễu tại vị trí cố định.
@@ -111,6 +164,8 @@ Bao phủ (17 test):
 - `SpeedOutlierFilterTest` — loại điểm "teleport"; giữ điểm trong giới hạn.
 - `StayPointDetectorTest` — phát hiện 1 điểm dừng; không có điểm dừng khi luôn di chuyển.
 - `StayPointClustererTest` — gom cụm + loại nhiễu; tách 2 cụm riêng biệt.
+- `FrequentPlacesPipelineTest` — chạy end-to-end (1 địa điểm ghé 2 lần); input rỗng.
+- `FrequentPlacesControllerTest` — smoke test REST API (`GET /api/demo`).
 
 ## Hướng mở rộng
 

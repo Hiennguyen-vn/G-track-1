@@ -1,13 +1,8 @@
 package com.example.gps;
 
-import com.example.gps.algo.AccuracyFilter;
-import com.example.gps.algo.GpsKalmanSmoother;
-import com.example.gps.algo.SpeedOutlierFilter;
-import com.example.gps.algo.StayPointClusterer;
-import com.example.gps.algo.StayPointDetector;
 import com.example.gps.model.FrequentLocation;
 import com.example.gps.model.GpsPoint;
-import com.example.gps.model.StayPoint;
+import com.example.gps.service.FrequentPlacesPipeline;
 import com.example.gps.sim.SimulatedDataGenerator;
 import com.example.gps.util.GeoUtils;
 import com.example.gps.util.JsonIO;
@@ -78,39 +73,26 @@ public class Main {
         List<GpsPoint> rawPoints = JsonIO.readPoints(RAW_JSON);
         System.out.printf("[2] Doc lai %,d diem tu JSON%n", rawPoints.size());
 
-        // 2.3) TANG 1: loc theo do chinh xac (loai ban ghi HDOP kem) - chay DAU TIEN
-        AccuracyFilter accuracyFilter = new AccuracyFilter(MAX_HDOP);
-        List<GpsPoint> accFiltered = accuracyFilter.filter(rawPoints);
+        // 2.3 -> 4) Chay pipeline dung chung (cung logic voi REST API)
+        FrequentPlacesPipeline.Params params = new FrequentPlacesPipeline.Params(
+                MAX_HDOP, MAX_SPEED_MPS, KF_PROCESS_NOISE, KF_MEASUREMENT_STD,
+                SP_DIST_M, SP_TIME_S, DBSCAN_EPS_M, DBSCAN_MIN_PTS);
+        FrequentPlacesPipeline.Result result = new FrequentPlacesPipeline(params).run(rawPoints);
+
+        JsonIO.writePoints(SMOOTHED_JSON, result.smoothed());
+
         System.out.printf("[2.3] Loc do chinh xac (HDOP>%.0f): loai %d diem, con %,d diem%n",
-                MAX_HDOP, accuracyFilter.getRemovedCount(), accFiltered.size());
-
-        // 2.4) TANG 1: loc outlier theo toc do (loai bo GPS "nhay") - chay TRUOC Kalman
-        SpeedOutlierFilter speedFilter = new SpeedOutlierFilter(MAX_SPEED_MPS);
-        List<GpsPoint> cleaned = speedFilter.filter(accFiltered);
+                MAX_HDOP, result.accuracyRemoved(), result.accuracyFiltered().size());
         System.out.printf("[2.4] Loc toc do (>%.0f m/s): loai %d diem outlier, con %,d diem%n",
-                MAX_SPEED_MPS, speedFilter.getRemovedCount(), cleaned.size());
-
-        // 2.5) TIEN XU LY: lam tron nhieu bang Kalman Filter (van toc khong doi)
-        GpsKalmanSmoother smoother = new GpsKalmanSmoother(KF_PROCESS_NOISE, KF_MEASUREMENT_STD);
-        List<GpsPoint> points = smoother.smooth(cleaned);
-        JsonIO.writePoints(SMOOTHED_JSON, points);
-        double jitterRaw = avgConsecutiveDistance(rawPoints);
-        double jitterClean = avgConsecutiveDistance(cleaned);
-        double jitterSmooth = avgConsecutiveDistance(points);
+                MAX_SPEED_MPS, result.speedRemoved(), result.cleaned().size());
         System.out.printf(
                 "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm (tho) -> %.2fm (sau loc Tang 1) -> %.2fm (sau Kalman) -> %s%n",
-                KF_PROCESS_NOISE, KF_MEASUREMENT_STD, jitterRaw, jitterClean, jitterSmooth,
-                SMOOTHED_JSON.toAbsolutePath());
-
-        // 3) Phat hien diem dung (tren du lieu DA LAM TRON)
-        StayPointDetector detector = new StayPointDetector(SP_DIST_M, SP_TIME_S);
-        List<StayPoint> stayPoints = detector.detect(points);
+                KF_PROCESS_NOISE, KF_MEASUREMENT_STD,
+                avgConsecutiveDistance(rawPoints), avgConsecutiveDistance(result.cleaned()),
+                avgConsecutiveDistance(result.smoothed()), SMOOTHED_JSON.toAbsolutePath());
         System.out.printf("[3] Phat hien %d diem dung (ban kinh %.0fm, toi thieu %d phut)%n",
-                stayPoints.size(), SP_DIST_M, SP_TIME_S / 60);
-
-        // 4) Gom cum -> dia diem thuong den
-        StayPointClusterer clusterer = new StayPointClusterer(DBSCAN_EPS_M, DBSCAN_MIN_PTS);
-        List<FrequentLocation> locations = clusterer.cluster(stayPoints);
+                result.stayPoints().size(), SP_DIST_M, SP_TIME_S / 60);
+        List<FrequentLocation> locations = result.locations();
         System.out.printf("[4] Gom cum DBSCAN (eps %.0fm, minPts %d) -> %d dia diem thuong den%n%n",
                 DBSCAN_EPS_M, DBSCAN_MIN_PTS, locations.size());
 
