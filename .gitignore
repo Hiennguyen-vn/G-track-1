@@ -1,0 +1,10 @@
+# Maven build
+target/
+
+# Du lieu mo phong sinh ra khi chay (lon, khong commit)
+data/
+
+# IDE
+.idea/
+*.iml
+.vscode/
