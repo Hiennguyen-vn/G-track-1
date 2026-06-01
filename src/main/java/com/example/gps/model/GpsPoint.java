@@ -2,6 +2,7 @@ package com.example.gps.model;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.OffsetDateTime;
@@ -80,6 +81,14 @@ public class GpsPoint {
 
     @JsonProperty("MaDoiTuong")
     private String maDoiTuong;
+
+    /**
+     * Do suy giam do chinh xac theo phuong ngang (HDOP). Cang NHO cang chinh xac.
+     * Co the null neu thiet bi/du lieu khong cung cap. Khong serialize khi null.
+     */
+    @JsonProperty("Hdop")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Double hdop;
 
     public GpsPoint() {
     }
@@ -196,6 +205,14 @@ public class GpsPoint {
 
     public void setMaDoiTuong(String maDoiTuong) {
         this.maDoiTuong = maDoiTuong;
+    }
+
+    public Double getHdop() {
+        return hdop;
+    }
+
+    public void setHdop(Double hdop) {
+        this.hdop = hdop;
     }
 
     @Override

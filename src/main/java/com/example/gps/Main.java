@@ -1,5 +1,6 @@
 package com.example.gps;
 
+import com.example.gps.algo.AccuracyFilter;
 import com.example.gps.algo.GpsKalmanSmoother;
 import com.example.gps.algo.SpeedOutlierFilter;
 import com.example.gps.algo.StayPointClusterer;
@@ -48,6 +49,8 @@ public class Main {
 
     // Tang 1 - loc outlier theo toc do: vuot 30 m/s (~108 km/h) coi la nhieu thô
     private static final double MAX_SPEED_MPS = 30.0;
+    // Tang 1 - loc theo do chinh xac: loai ban ghi co HDOP > nguong
+    private static final double MAX_HDOP = 5.0;
     // Xac suat inject nhieu thô vao du lieu mo phong (de demo buoc loc toc do)
     private static final double OUTLIER_PROBABILITY = 0.001;
 
@@ -75,9 +78,15 @@ public class Main {
         List<GpsPoint> rawPoints = JsonIO.readPoints(RAW_JSON);
         System.out.printf("[2] Doc lai %,d diem tu JSON%n", rawPoints.size());
 
+        // 2.3) TANG 1: loc theo do chinh xac (loai ban ghi HDOP kem) - chay DAU TIEN
+        AccuracyFilter accuracyFilter = new AccuracyFilter(MAX_HDOP);
+        List<GpsPoint> accFiltered = accuracyFilter.filter(rawPoints);
+        System.out.printf("[2.3] Loc do chinh xac (HDOP>%.0f): loai %d diem, con %,d diem%n",
+                MAX_HDOP, accuracyFilter.getRemovedCount(), accFiltered.size());
+
         // 2.4) TANG 1: loc outlier theo toc do (loai bo GPS "nhay") - chay TRUOC Kalman
         SpeedOutlierFilter speedFilter = new SpeedOutlierFilter(MAX_SPEED_MPS);
-        List<GpsPoint> cleaned = speedFilter.filter(rawPoints);
+        List<GpsPoint> cleaned = speedFilter.filter(accFiltered);
         System.out.printf("[2.4] Loc toc do (>%.0f m/s): loai %d diem outlier, con %,d diem%n",
                 MAX_SPEED_MPS, speedFilter.getRemovedCount(), cleaned.size());
 
@@ -89,7 +98,7 @@ public class Main {
         double jitterClean = avgConsecutiveDistance(cleaned);
         double jitterSmooth = avgConsecutiveDistance(points);
         System.out.printf(
-                "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm (tho) -> %.2fm (sau loc toc do) -> %.2fm (sau Kalman) -> %s%n",
+                "[2.5] Loc Kalman (q=%.3f, do_do=%.0fm): nhieu trung binh %.2fm (tho) -> %.2fm (sau loc Tang 1) -> %.2fm (sau Kalman) -> %s%n",
                 KF_PROCESS_NOISE, KF_MEASUREMENT_STD, jitterRaw, jitterClean, jitterSmooth,
                 SMOOTHED_JSON.toAbsolutePath());
 

@@ -266,7 +266,20 @@ public class SimulatedDataGenerator {
         p.setMaCell("0187550c");
         p.setTac("3ea3");
         p.setMaDoiTuong(maDoiTuong);
+        p.setHdop(randomHdop());
         return p;
+    }
+
+    /**
+     * Sinh gia tri HDOP gia lap: phan lon tot (~0.8-2.5), nhung voi xac suat
+     * nho cho ra HDOP xau (6-25) de demo buoc loc theo do chinh xac.
+     */
+    private double randomHdop() {
+        if (random.nextDouble() < 0.03) {        // ~3% ban ghi do chinh xac kem
+            return round(6 + random.nextDouble() * 19, 1);   // 6.0 .. 25.0
+        }
+        double good = 0.8 + Math.abs(random.nextGaussian()) * 0.6; // ~0.8 .. ~2.5
+        return round(Math.min(good, 3.0), 1);
     }
 
     private static double round(double value, int decimals) {

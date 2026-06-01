@@ -129,6 +129,7 @@ public class GpsKalmanSmoother {
         p.setMaCell(src.getMaCell());
         p.setTac(src.getTac());
         p.setMaDoiTuong(src.getMaDoiTuong());
+        p.setHdop(src.getHdop());
         return p;
     }
 
