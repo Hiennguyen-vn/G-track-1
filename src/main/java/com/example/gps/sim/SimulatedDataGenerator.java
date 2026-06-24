@@ -258,7 +258,7 @@ public class SimulatedDataGenerator {
         p.setViDo(round(lat, 6));
         p.setKinhDo(round(lon, 6));
         p.setThoiGian(time);
-        p.setDoCao(0);
+        p.setDoCao(0.0);
         p.setVanToc(round(speedKmh, 2));
         p.setSoBuocChan(steps);
         p.setTrangThaiNguoi(0);

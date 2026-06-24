@@ -1,5 +1,6 @@
 package com.example.gps.model;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -26,7 +27,9 @@ import java.time.OffsetDateTime;
  *   "Acc": 0,
  *   "MaCell": "0187550c",
  *   "TAC": "3ea3",
- *   "MaDoiTuong": "c214de37-269d-4786-ba1a-7b3b4ccc7bcd"
+ *   "MaDoiTuong": "c214de37-269d-4786-ba1a-7b3b4ccc7bcd",
+ *   "SaiSoWifi": 15.853,
+ *   "DuLieuWifi": "[{\"mac\":\"B8:29:03:38:27:E8\",\"rssi\":-84,\"chn\":8}]"
  * }
  * </pre>
  *
@@ -57,12 +60,18 @@ public class GpsPoint {
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ssxxx")
     private OffsetDateTime thoiGian;
 
+    /**
+     * Do cao so voi mat bien (met). Nullable: khong phai thiet bi nao cung do duoc.
+     */
     @JsonProperty("DoCao")
-    private double doCao;
+    private Double doCao;
 
-    /** Van toc (don vi tuy nguon, vi du km/h). */
+    /**
+     * Van toc (don vi tuy nguon, vi du km/h).
+     * Nullable: mot so thiet bi khong bao cao van toc (vi du: dinh vi qua Wifi).
+     */
     @JsonProperty("VanToc")
-    private double vanToc;
+    private Double vanToc;
 
     @JsonProperty("SoBuocChan")
     private int soBuocChan;
@@ -85,10 +94,30 @@ public class GpsPoint {
     /**
      * Do suy giam do chinh xac theo phuong ngang (HDOP). Cang NHO cang chinh xac.
      * Co the null neu thiet bi/du lieu khong cung cap. Khong serialize khi null.
+     *
+     * <p>Ho tro ca hai ten truong: "Hdop" (format cu) va "HDOP" (format thiet bi thuc).</p>
      */
     @JsonProperty("Hdop")
+    @JsonAlias("HDOP")
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Double hdop;
+
+    /**
+     * Chuoi JSON chua danh sach cac WiFi access point quet duoc.
+     * Vi du: [{"mac":"B8:29:03:38:27:E8","rssi":-84,"chn":8}]
+     * Co the null neu thiet bi khong quet WiFi tai thoi diem nay.
+     */
+    @JsonProperty("DuLieuWifi")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String duLieuWifi;
+
+    /**
+     * Sai so dinh vi WiFi (met). Gia tri nho = dinh vi chinh xac hon.
+     * Co the null neu khong co du lieu WiFi.
+     */
+    @JsonProperty("SaiSoWifi")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Double saiSoWifi;
 
     public GpsPoint() {
     }
@@ -143,19 +172,28 @@ public class GpsPoint {
         this.thoiGian = thoiGian;
     }
 
-    public double getDoCao() {
+    public Double getDoCao() {
         return doCao;
     }
 
-    public void setDoCao(double doCao) {
+    public void setDoCao(Double doCao) {
         this.doCao = doCao;
     }
 
+    /**
+     * Lay van toc, tra ve 0.0 neu null (tuong thich nguoc voi logic hien tai).
+     * Dung {@link #getVanTocRaw()} neu can biet chinh xac la null hay 0.
+     */
     public double getVanToc() {
+        return vanToc != null ? vanToc : 0.0;
+    }
+
+    /** Van toc goc (co the null neu thiet bi khong bao cao). */
+    public Double getVanTocRaw() {
         return vanToc;
     }
 
-    public void setVanToc(double vanToc) {
+    public void setVanToc(Double vanToc) {
         this.vanToc = vanToc;
     }
 
@@ -213,6 +251,22 @@ public class GpsPoint {
 
     public void setHdop(Double hdop) {
         this.hdop = hdop;
+    }
+
+    public String getDuLieuWifi() {
+        return duLieuWifi;
+    }
+
+    public void setDuLieuWifi(String duLieuWifi) {
+        this.duLieuWifi = duLieuWifi;
+    }
+
+    public Double getSaiSoWifi() {
+        return saiSoWifi;
+    }
+
+    public void setSaiSoWifi(Double saiSoWifi) {
+        this.saiSoWifi = saiSoWifi;
     }
 
     @Override

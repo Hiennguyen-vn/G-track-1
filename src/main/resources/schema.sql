@@ -54,6 +54,11 @@ CREATE TABLE IF NOT EXISTS stay_points (
     departure       TIMESTAMPTZ      NOT NULL,
     dwell_seconds   BIGINT           NOT NULL,
     num_points      INTEGER          NOT NULL,
+    dominant_ma_cell VARCHAR(64),
+    dominant_tac    VARCHAR(64),
+    confidence      DOUBLE PRECISION,
+    signal_quality_score DOUBLE PRECISION,
+    dispersion_meters DOUBLE PRECISION,
     cluster_id      INTEGER,                       -- gan sau khi gom cum (NULL = chua/noise)
     created_at      TIMESTAMPTZ      NOT NULL DEFAULT now()
     -- (Tuy chon PostGIS) , geom GEOGRAPHY(Point, 4326)
@@ -76,6 +81,10 @@ CREATE TABLE IF NOT EXISTS frequent_locations (
     first_seen           TIMESTAMPTZ,
     last_seen            TIMESTAMPTZ,
     label                VARCHAR(255),               -- nhan tuy chon (vi du tu reverse geocoding)
+    dominant_ma_cell     VARCHAR(64),
+    dominant_tac         VARCHAR(64),
+    average_stay_confidence DOUBLE PRECISION,
+    signal_quality_score DOUBLE PRECISION,
     created_at           TIMESTAMPTZ     NOT NULL DEFAULT now(),
     CONSTRAINT uq_freq_loc UNIQUE (ma_doi_tuong, cluster_id)
     -- (Tuy chon PostGIS) , geom GEOGRAPHY(Point, 4326)

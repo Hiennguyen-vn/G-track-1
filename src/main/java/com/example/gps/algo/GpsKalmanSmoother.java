@@ -91,10 +91,26 @@ public class GpsKalmanSmoother {
                 dt = 1e-3; // chong truong hop trung/lui thoi gian
             }
 
-            kfEast.predict(dt);
-            kfNorth.predict(dt);
-            kfEast.update(en[0], r);
-            kfNorth.update(en[1], r);
+            // Adaptive Q: giam process noise khi thiet bi dung yen
+            // Toc do < 0.3 m/s (~1 km/h) coi la dung yen -> Q * 0.01 de giam tich luy uncertainty
+            // Khi di chuyen tro lai, Q binh thuong de bam sat do hieu qua
+            double estimatedSpeed = Math.hypot(kfEast.getVelocity(), kfNorth.getVelocity());
+            double adaptiveQ = estimatedSpeed < 0.3 ? processNoise * 0.01 : processNoise;
+
+            kfEast.predictWithNoise(dt, adaptiveQ);
+            kfNorth.predictWithNoise(dt, adaptiveQ);
+
+            // Adaptive measurement noise: neu diem co HDOP, tang r ty le voi HDOP^2.
+            // HDOP thap (dinh vi tot) -> r nho -> Kalman tin phep do hon.
+            // HDOP cao (dinh vi kem) -> r lon -> Kalman nghi ngo phep do, bam sat du doan.
+            // Neu hdop null hoac <= 0: hdopFactor = 1.0 (hanh vi cu, khong doi).
+            double hdopFactor = (p.getHdop() != null && p.getHdop() > 0)
+                    ? p.getHdop()
+                    : 1.0;
+            double rDynamic = (measurementStdMeters * hdopFactor) * (measurementStdMeters * hdopFactor);
+
+            kfEast.update(en[0], rDynamic);
+            kfNorth.update(en[1], rDynamic);
 
             double[] latLon = GeoUtils.fromLocalEastNorth(
                     kfEast.getPosition(), kfNorth.getPosition(), refLat, refLon);

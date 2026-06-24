@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Phan hoi API: tom tat cac buoc loc + danh sach dia diem thuong den.
+ * Phan hoi API: tom tat cac buoc loc + danh sach dia diem thuong den + tuyen duong thuong xuyen.
  */
 public record PipelineResponse(
         int rawCount,
@@ -14,18 +14,33 @@ public record PipelineResponse(
         int speedRemoved,
         int stayPointCount,
         int frequentLocationCount,
-        List<FrequentLocationDto> frequentLocations) {
+        int frequentRouteCount,
+        List<StayPointDto> stayPoints,
+        List<FrequentLocationDto> frequentLocations,
+        List<FrequentRouteDto> frequentRoutes) {
 
     public static PipelineResponse from(FrequentPlacesPipeline.Result r) {
-        List<FrequentLocationDto> dtos = r.locations().stream()
+        List<StayPointDto> stayDtos = r.stayPoints().stream()
+                .map(StayPointDto::from)
+                .collect(Collectors.toList());
+
+        List<FrequentLocationDto> locDtos = r.locations().stream()
                 .map(FrequentLocationDto::from)
                 .collect(Collectors.toList());
+
+        List<FrequentRouteDto> routeDtos = r.routes().stream()
+                .map(FrequentRouteDto::from)
+                .collect(Collectors.toList());
+
         return new PipelineResponse(
                 r.rawCount(),
                 r.accuracyRemoved(),
                 r.speedRemoved(),
                 r.stayPoints().size(),
                 r.locations().size(),
-                dtos);
+                r.routes().size(),
+                stayDtos,
+                locDtos,
+                routeDtos);
     }
 }

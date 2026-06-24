@@ -66,7 +66,7 @@ Kết quả mẫu (seed cố định, 7 ngày):
 [2.3] Loc do chinh xac (HDOP>5): loai 1826 diem, con 58,654 diem
 [2.4] Loc toc do (>30 m/s): loai 61 diem outlier, con 58,593 diem
 [2.5] Loc Kalman (q=0.010, do_do=8m): nhieu trung binh 13.37m (tho) -> 10.90m (sau loc Tang 1) -> 7.68m (sau Kalman)
-[3] Phat hien 34 diem dung (ban kinh 80m, toi thieu 15 phut)
+[3] Phat hien 34 diem dung (ban kinh 80m, toi thieu 3 phut)
 [4] Gom cum DBSCAN (eps 100m, minPts 2) -> 5 dia diem thuong den
 
 #    ViDo         KinhDo       SoLanGhe  TongTG(phut)   GanVoiDiaDiemThat
@@ -93,9 +93,12 @@ File sinh ra nằm trong thư mục `data/` (đã được `.gitignore`):
 | `KF_PROCESS_NOISE` | Nhiễu quá trình `q` của Kalman (m²/s³) — nhỏ → mượt hơn, lớn → bám sát điểm đo | 0.01 |
 | `KF_MEASUREMENT_STD` | Sai số đo vị trí kỳ vọng (m) | 8 |
 | `SP_DIST_M` | Bán kính coi là "đứng yên một chỗ" (m) | 80 |
-| `SP_TIME_S` | Thời gian tối thiểu để tính là điểm dừng (giây) | 900 (15 phút) |
+| `SP_TIME_S` | Thời gian tối thiểu để tính là điểm dừng (giây) | 180 (3 phút) |
 | `DBSCAN_EPS_M` | Bán kính lân cận khi gom cụm (m) | 100 |
-| `DBSCAN_MIN_PTS` | Số lần ghé tối thiểu để thành "điểm thường đến" | 2 |
+| `DBSCAN_MIN_PTS` | Số điểm dừng tối thiểu để thành cụm địa điểm | 1 |
+
+> Cấu hình hiện tại ưu tiên **phát hiện nhiều điểm hơn** để người dùng rà soát:
+> `SP_TIME_S=180`, `DBSCAN_EPS_M=100`, `DBSCAN_MIN_PTS=1`. Nếu cần danh sách "địa điểm thường đến" nghiêm ngặt hơn, tăng `DBSCAN_MIN_PTS` về 2 và/hoặc tăng `SP_TIME_S`.
 
 > **Lưu ý chỉnh `q` (Kalman):** với `dt=10s`, `q` quá lớn (vd 1.0) khiến nhiễu quá trình ≈ 2500 m² lấn át sai số đo → gần như không làm trơn. Đối tượng phần lớn đứng yên nên `q` nhỏ (0.001–0.05) cho kết quả mượt tốt.
 
@@ -148,6 +151,35 @@ Phản hồi (rút gọn):
 
 `.github/workflows/ci.yml` tự động chạy `mvn test` (và `package`) trên **mỗi push** và **mỗi pull request**, dùng JDK 17 (Temurin) + cache Maven.
 
+## Benchmark (JMH)
+
+Micro-benchmark cho các thuật toán lõi (Haversine, speed filter, stay point, DBSCAN):
+
+```bash
+# Chay benchmark qua main() cua lop JMH
+mvn -q test-compile exec:java \
+  -Dexec.mainClass="com.example.gps.bench.GpsAlgoBenchmark" \
+  -Dexec.classpathScope=test
+```
+
+Kết quả in ra console (thời gian trung bình μs/op). Không chạy tự động trong `mvn test`.
+
+## Observability
+
+- **Actuator:** `GET /actuator/health`, `GET /actuator/metrics`
+- **Pipeline metrics:** `gps.pipeline.stage.duration`, `gps.pipeline.stage.removed`, `gps.pipeline.stay_points`, ...
+- **Structured logging:** MDC `pipelineRunId`, `deviceId` khi chạy pipeline
+
+Cấu hình thuật toán qua `pipeline.algorithm.*` trong `application.properties`.
+
+## Integration test (Testcontainers)
+
+PostgreSQL persistence test — chỉ chạy khi bật Docker:
+
+```bash
+RUN_TESTCONTAINERS=true mvn -Dtest=JdbcTrackPersistenceIntegrationTest test
+```
+
 ## Kiểm thử (unit test)
 
 Dự án dùng **JUnit 5**. Chạy toàn bộ test:
@@ -156,7 +188,7 @@ Dự án dùng **JUnit 5**. Chạy toàn bộ test:
 mvn test
 ```
 
-Bao phủ (20 test):
+Bao phủ (80+ test), gồm regression GPS edge cases:
 - `GeoUtilsTest` — Haversine (điểm trùng, 1° kinh tuyến, đối xứng) + chuyển đổi tọa độ cục bộ (round-trip).
 - `KalmanFilterCVTest` — hội tụ về phép đo hằng số; làm trơn nhiễu xen kẽ.
 - `GpsKalmanSmootherTest` — giảm nhiễu tại vị trí cố định.

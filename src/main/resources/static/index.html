@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPS Frequent Places — Demo Dashboard</title>
+  <meta name="description" content="Dashboard phân tích địa điểm thường đến từ dữ liệu GPS" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #08131a;
+      --surface:  #112029;
+      --surface2: #17313c;
+      --border:   rgba(216,242,255,0.10);
+      --accent:   #1fa2ff;
+      --accent2:  #11c287;
+      --success:  #34d399;
+      --warn:     #fbbf24;
+      --danger:   #f87171;
+      --orange:   #fb923c;
+      --text:     #e6f2f8;
+      --muted:    #86a6b5;
+      --radius:   14px;
+      --mesh: radial-gradient(circle at top left, rgba(31,162,255,0.20), transparent 38%),
+              radial-gradient(circle at 85% 18%, rgba(17,194,135,0.18), transparent 30%),
+              linear-gradient(180deg, #0a151c 0%, #08131a 100%);
+    }
+
+    html, body { height: 100%; font-family: 'IBM Plex Sans', sans-serif; background: var(--mesh); color: var(--text); overflow: hidden; }
+    .app { display: grid; grid-template-columns: 390px 1fr; height: 100vh; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      background: linear-gradient(180deg, rgba(17,32,41,0.98), rgba(10,23,30,0.98));
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 18px 18px 14px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, rgba(16,34,44,0.96) 0%, rgba(24,55,68,0.96) 100%);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center; font-size: 18px;
+    }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; text-transform: uppercase; }
+    .brand-sub  { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; border-bottom: 1px solid var(--border); }
+    .tab-btn {
+      flex: 1; padding: 10px 8px; background: none; border: none;
+      color: var(--muted); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: color .2s, border-color .2s;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      font-family: inherit;
+    }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .tab-btn:hover:not(.active) { color: var(--text); }
+
+    /* ── Tab panels ── */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: flex; flex-direction: column; }
+
+    .sidebar-body {
+      flex: 1; overflow-y: auto; padding: 14px;
+      scrollbar-width: thin; scrollbar-color: var(--surface2) transparent;
+    }
+
+    .section-title {
+      font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 1px;
+      color: var(--muted); margin: 14px 0 7px;
+    }
+    .section-title:first-child { margin-top: 0; }
+
+    /* ── Inputs ── */
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 4px; }
+    .field input[type="number"],
+    .field select {
+      width: 100%; padding: 8px 11px;
+      background: linear-gradient(180deg, rgba(23,49,60,0.95), rgba(18,37,46,0.92)); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 13px;
+      outline: none; transition: border-color .2s, box-shadow .2s;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(79,142,247,0.12);
+    }
+
+    /* ── Vehicle pills ── */
+    .vehicle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
+    .vehicle-btn {
+      padding: 9px 6px; border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface2); cursor: pointer; text-align: center;
+      transition: all .2s; font-family: inherit;
+    }
+    .vehicle-btn:hover { border-color: var(--accent); background: rgba(79,142,247,0.08); }
+    .vehicle-btn.active {
+      border-color: var(--accent);
+      background: linear-gradient(135deg, rgba(79,142,247,0.18), rgba(124,91,245,0.12));
+    }
+    .vehicle-btn .vicon  { font-size: 20px; display: block; margin-bottom: 2px; }
+    .vehicle-btn .vname  { font-size: 11px; font-weight: 600; color: var(--text); }
+    .vehicle-btn .vspeed { font-size: 10px; color: var(--muted); }
+
+    /* ── Buttons ── */
+    .btn-run {
+      width: 100%; padding: 11px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border: none; border-radius: 10px;
+      color: #fff; font-size: 13px; font-weight: 600;
+      cursor: pointer; letter-spacing: 0.3px;
+      transition: opacity .2s, transform .1s, box-shadow .2s;
+      box-shadow: 0 4px 15px rgba(79,142,247,0.3);
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+      margin-bottom: 12px; font-family: inherit;
+    }
+    .btn-run:hover   { opacity: .9; box-shadow: 0 6px 20px rgba(79,142,247,0.4); }
+    .btn-run:active  { transform: scale(.98); }
+    .btn-run:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+    .spinner {
+      width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff; border-radius: 50%;
+      animation: spin .7s linear infinite; display: none;
+    }
+    .btn-run.loading .spinner { display: block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Upload zone ── */
+    .upload-zone {
+      border: 2px dashed var(--border); border-radius: 12px;
+      padding: 24px 16px; text-align: center;
+      cursor: pointer; transition: border-color .2s, background .2s;
+      margin-bottom: 12px; position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent); background: rgba(79,142,247,0.05);
+    }
+    .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+    .upload-icon { font-size: 28px; margin-bottom: 6px; }
+    .upload-title { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+    .upload-sub   { font-size: 11px; color: var(--muted); }
+
+    .file-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.25);
+      border-radius: 10px; padding: 9px 12px; margin-bottom: 10px;
+    }
+    .file-badge-icon { font-size: 18px; }
+    .file-badge-info { flex: 1; min-width: 0; }
+    .file-badge-name { font-size: 12px; font-weight: 600; color: var(--success); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-badge-size { font-size: 10px; color: var(--muted); }
+    .file-badge-rm { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0; line-height: 1; }
+    .file-badge-rm:hover { color: var(--danger); }
+
+    /* ── Upload compare ── */
+    .compare-panel {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(18,37,46,0.88), rgba(10,23,30,0.92));
+      padding: 11px;
+      margin-bottom: 12px;
+    }
+    .compare-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 9px;
+    }
+    .compare-title { font-size: 12px; font-weight: 700; color: var(--text); }
+    .compare-tools { display: flex; align-items: center; gap: 6px; }
+    .compare-tag {
+      font-size: 9px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase;
+      color: var(--accent); border: 1px solid rgba(31,162,255,0.28);
+      background: rgba(31,162,255,0.09); border-radius: 999px; padding: 3px 7px;
+      white-space: nowrap;
+    }
+    .layer-toggle {
+      border: 1px solid rgba(216,242,255,0.14);
+      border-radius: 999px;
+      background: rgba(8,19,26,0.54);
+      color: var(--text);
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 4px 8px;
+      transition: border-color .2s, background .2s, color .2s;
+      white-space: nowrap;
+    }
+    .layer-toggle:hover { border-color: rgba(34,211,238,0.45); background: rgba(34,211,238,0.10); }
+    .layer-toggle.off { color: var(--muted); border-color: rgba(216,242,255,0.08); background: rgba(8,19,26,0.28); }
+    .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .compare-box {
+      border: 1px solid rgba(216,242,255,0.08);
+      border-radius: 10px;
+      background: rgba(8,19,26,0.42);
+      padding: 9px;
+      min-width: 0;
+    }
+    .compare-box.after { border-color: rgba(17,194,135,0.18); }
+    .compare-box.pending { opacity: .62; }
+    .compare-kicker { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; margin-bottom: 5px; }
+    .compare-num { font-size: 22px; font-weight: 800; line-height: 1; }
+    .compare-num.before { color: var(--accent); }
+    .compare-num.after { color: var(--success); }
+    .compare-note { margin-top: 5px; font-size: 10px; color: var(--muted); line-height: 1.35; }
+    .compare-bars { margin-top: 9px; display: grid; gap: 5px; }
+    .compare-row { display: grid; grid-template-columns: 72px 1fr 42px; align-items: center; gap: 7px; font-size: 10px; color: var(--muted); }
+    .mini-bar { height: 5px; border-radius: 999px; background: rgba(216,242,255,0.08); overflow: hidden; }
+    .mini-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0; transition: width .3s; }
+    .mini-fill.removed { background: linear-gradient(90deg, var(--danger), var(--orange)); }
+    .map-preview-note {
+      margin-top: 9px;
+      border-top: 1px solid rgba(216,242,255,0.06);
+      padding-top: 8px;
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .map-preview-note b { color: var(--accent); }
+    .sample-list { margin-top: 9px; display: grid; gap: 5px; }
+    .sample-row {
+      display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+      border-top: 1px solid rgba(216,242,255,0.06); padding-top: 5px;
+      font-size: 10px; color: var(--muted);
+    }
+    .sample-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'IBM Plex Mono', monospace; color: var(--text); }
+    .sample-meta { font-size: 9px; color: var(--muted); white-space: nowrap; }
+
+    /* ── Stats ── */
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 12px; }
+    .stat-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 11px;
+    }
+    .stat-val { font-size: 20px; font-weight: 700; line-height: 1; }
+    .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 3px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-val.c-blue    { color: var(--accent); }
+    .stat-val.c-red     { color: var(--danger); }
+    .stat-val.c-yellow  { color: var(--warn); }
+    .stat-val.c-green   { color: var(--success); }
+
+    /* ── Pipeline steps ── */
+    .pipeline-steps { margin-bottom: 12px; }
+    .pipeline-step {
+      display: flex; align-items: center; gap: 9px;
+      padding: 7px 10px; border-radius: 8px;
+      border-left: 3px solid transparent;
+      font-size: 11px; margin-bottom: 3px;
+      background: var(--surface2);
+    }
+    .pipeline-step .ps-icon { font-size: 14px; width: 16px; text-align: center; }
+    .pipeline-step .ps-label { color: var(--muted); flex: 1; }
+    .pipeline-step .ps-val { font-weight: 700; font-size: 12px; }
+    .pipeline-step.removed { border-left-color: var(--danger); }
+    .pipeline-step.kept    { border-left-color: var(--success); }
+    .pipeline-step.neutral { border-left-color: var(--accent); }
+
+    /* ── Location list ── */
+    .loc-list { display: flex; flex-direction: column; gap: 7px; }
+    .loc-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+      cursor: pointer; transition: border-color .2s, background .2s;
+    }
+    .loc-card:hover  { border-color: var(--accent); background: rgba(79,142,247,0.06); }
+    .loc-card.active { border-color: var(--accent); background: rgba(79,142,247,0.1); }
+    .loc-header { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .loc-badge {
+      width: 24px; height: 24px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; color: #fff; flex-shrink: 0;
+    }
+    .loc-name   { font-size: 12px; font-weight: 600; line-height: 1.3; flex: 1; }
+    .loc-coords { font-size: 10px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; }
+    .loc-meta   { display: flex; gap: 10px; flex-wrap: wrap; }
+    .loc-chip   { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--muted); font-weight: 500; }
+    .loc-chip b { color: var(--text); }
+    .loc-signal { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(216,242,255,0.08); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .signal-mini { background: rgba(10,23,30,0.42); border: 1px solid rgba(216,242,255,0.06); border-radius: 8px; padding: 6px 7px; }
+    .signal-mini-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); margin-bottom: 3px; }
+    .signal-mini-value { font-size: 11px; font-weight: 700; color: var(--text); }
+
+    /* ── Empty & error ── */
+    .placeholder { text-align: center; padding: 28px 14px; color: var(--muted); font-size: 12px; }
+    .placeholder .ph-icon { font-size: 32px; margin-bottom: 7px; opacity: 0.4; }
+    .error-box {
+      background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3);
+      border-radius: 10px; padding: 10px 12px;
+      font-size: 11px; color: var(--danger); display: none; margin-bottom: 10px; line-height: 1.5;
+    }
+
+    /* ── Progress bar ── */
+    .progress-wrap { margin-bottom: 10px; display: none; }
+    .progress-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .progress-bar { height: 4px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0; transition: width .3s; border-radius: 4px; }
+
+    /* ── Map ── */
+    #map { width: 100%; height: 100%; background: #0d1117; }
+    .map-wrap { position: relative; overflow: hidden; }
+
+    .map-header {
+      position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(26,29,39,0.92); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 16px; z-index: 1000; pointer-events: none;
+      font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap;
+    }
+    .map-header span { color: var(--text); }
+
+    .data-badge {
+      position: absolute; top: 14px; left: 14px;
+      background: rgba(26,29,39,0.92); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 12px; z-index: 1000;
+      font-size: 11px; font-weight: 600; display: none;
+    }
+    .data-badge .db-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 7px; border-radius: 100px; font-size: 10px; font-weight: 700;
+    }
+    .db-pill.real { background: rgba(251,146,60,0.2); color: var(--orange); border: 1px solid rgba(251,146,60,0.3); }
+    .db-pill.sim  { background: rgba(79,142,247,0.2); color: var(--accent); border: 1px solid rgba(79,142,247,0.3); }
+
+    .map-legend {
+      position: absolute; bottom: 24px; right: 14px;
+      background: rgba(26,29,39,0.92); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 11px 13px; z-index: 1000; min-width: 155px;
+    }
+    .map-legend h4 { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 7px; font-weight: 600; }
+    .legend-row { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; font-size: 10px; }
+    .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+    .custom-tooltip {
+      background: rgba(26,29,39,0.95) !important;
+      border: 1px solid rgba(79,142,247,0.4) !important;
+      border-radius: 8px !important; color: #e2e8f0 !important;
+      font-family: Inter, sans-serif !important;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.5) !important;
+      padding: 8px 12px !important; max-width: 260px !important;
+    }
+    .custom-tooltip::before { display: none !important; }
+    .tt-title { font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+    .tt-row   { font-size: 11px; color: #718096; line-height: 1.7; }
+    .tt-row b { color: #e2e8f0; }
+
+    /* ── Route cards ── */
+    .route-list { display: flex; flex-direction: column; gap: 6px; }
+    .route-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 11px;
+      cursor: pointer; transition: border-color .2s, background .2s;
+    }
+    .route-card:hover  { border-color: rgba(251,146,60,0.5); background: rgba(251,146,60,0.05); }
+    .route-card.active { border-color: var(--orange); background: rgba(251,146,60,0.1); }
+    .route-header { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+    .route-arrow { font-size: 13px; color: var(--orange); }
+    .route-label { font-size: 11px; font-weight: 600; flex: 1; }
+    .route-freq  { font-size: 10px; font-weight: 700; color: var(--orange); white-space: nowrap; }
+    .route-meta  { display: flex; gap: 8px; }
+    .route-chip  { font-size: 10px; color: var(--muted); display: flex; align-items: center; gap: 3px; }
+    .route-chip b { color: var(--text); }
+    .signal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+    .signal-card {
+      padding: 10px 11px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(20,42,52,0.95), rgba(11,25,32,0.92));
+      position: relative;
+      overflow: hidden;
+    }
+    .signal-card::after {
+      content: "";
+      position: absolute;
+      inset: auto -10% -45% 35%;
+      height: 70px;
+      background: radial-gradient(circle, rgba(31,162,255,0.18), transparent 65%);
+      pointer-events: none;
+    }
+    .signal-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 5px; }
+    .signal-value { font-size: 19px; font-weight: 700; line-height: 1; }
+    .signal-sub { margin-top: 4px; font-size: 10px; color: var(--muted); line-height: 1.4; }
+
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 4px; }
+    .divider { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+  </style>
+</head>
+
+<body>
+<div class="app">
+
+  <!-- ══════════ SIDEBAR ══════════ -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">
+        <div class="brand-icon">📍</div>
+        <div>
+          <div class="brand-name">GPS Frequent Places</div>
+          <div class="brand-sub">Phân tích địa điểm thường đến</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabs: Demo / Upload -->
+    <div class="tabs">
+      <button class="tab-btn active" id="tabDemo" onclick="switchTab('demo')">🎲 Mô phỏng</button>
+      <button class="tab-btn" id="tabUpload" onclick="switchTab('upload')">📂 File thật</button>
+    </div>
+
+    <!-- ── TAB: Demo ── -->
+    <div class="tab-panel active" id="panelDemo">
+      <div class="sidebar-body">
+
+        <div class="section-title">Tham số mô phỏng</div>
+        <div class="field"><label>Số ngày mô phỏng</label><input type="number" id="daysInput" value="7" min="1" max="30" /></div>
+        <div class="field"><label>Seed ngẫu nhiên</label><input type="number" id="seedInput" value="42" min="1" /></div>
+
+        <button class="btn-run" id="runBtnDemo" onclick="runDemo()">
+          <div class="spinner"></div>
+          <span class="btn-text">▶ Chạy Mô phỏng</span>
+        </button>
+
+        <div class="error-box" id="errorDemo"></div>
+
+        <div id="resultSection" style="display:none">
+          <div class="section-title">Kết quả pipeline</div>
+          <div class="pipeline-steps" id="pipelineSteps"></div>
+          <div class="stats-grid" id="statsGrid"></div>
+          <div class="section-title">Signal health</div>
+          <div class="signal-grid" id="signalGrid"></div>
+          <hr class="divider" />
+          <div class="section-title">Địa điểm thường đến</div>
+          <div class="loc-list" id="locListDemo"></div>
+          <div class="section-title" id="routeTitleDemo" style="display:none;margin-top:12px">Tuyến đường thường xuyên</div>
+          <div class="route-list" id="routeListDemo"></div>
+        </div>
+
+        <div id="locPlaceholderDemo">
+          <div class="placeholder">
+            <div class="ph-icon">🗺️</div>
+            <div>Nhấn <b>Chạy Mô phỏng</b> để phân tích<br/>dữ liệu GPS sinh ngẫu nhiên</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── TAB: Upload File ── -->
+    <div class="tab-panel" id="panelUpload">
+      <div class="sidebar-body">
+
+        <div class="section-title">File GPS JSON</div>
+
+        <div class="upload-zone" id="uploadZone">
+          <input type="file" id="fileInput" accept=".json" onchange="onFileSelected(event)" />
+          <div class="upload-icon">📂</div>
+          <div class="upload-title">Kéo thả hoặc nhấn để chọn file</div>
+          <div class="upload-sub">Chấp nhận file .json — mảng GpsPoint</div>
+        </div>
+
+        <div class="file-badge" id="fileBadge" style="display:none">
+          <span class="file-badge-icon">✅</span>
+          <div class="file-badge-info">
+            <div class="file-badge-name" id="fileName">—</div>
+            <div class="file-badge-size" id="fileInfo">—</div>
+          </div>
+          <button class="file-badge-rm" onclick="clearFile()" title="Xóa file">✕</button>
+        </div>
+
+        <div class="compare-panel" id="uploadCompare" style="display:none">
+          <div class="compare-head">
+            <div class="compare-title">So sánh lọc dữ liệu</div>
+            <div class="compare-tools">
+              <button class="layer-toggle" id="rawLayerToggle" type="button" onclick="toggleRawGpsLayer()">Ẩn GPS thô</button>
+              <button class="layer-toggle" id="filteredLayerToggle" type="button" onclick="toggleFilteredLayer()" disabled>Ẩn đã lọc</button>
+              <div class="compare-tag" id="compareStatus">Chưa chạy</div>
+            </div>
+          </div>
+          <div class="compare-grid">
+            <div class="compare-box">
+              <div class="compare-kicker">Trước lọc</div>
+              <div class="compare-num before" id="beforeRawCount">—</div>
+              <div class="compare-note" id="beforeSummary">—</div>
+            </div>
+            <div class="compare-box after pending" id="afterCompareBox">
+              <div class="compare-kicker">Sau lọc</div>
+              <div class="compare-num after" id="afterKeptCount">—</div>
+              <div class="compare-note" id="afterSummary">Bấm Phân tích File để chạy pipeline.</div>
+            </div>
+          </div>
+          <div class="compare-bars" id="compareBars"></div>
+          <div class="map-preview-note" id="mapPreviewNote"></div>
+          <div class="sample-list" id="beforeSampleList"></div>
+        </div>
+
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-label" id="progressLabel">Đang đọc file…</div>
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        </div>
+
+        <button class="btn-run" id="runBtnUpload" onclick="runUpload()" disabled>
+          <div class="spinner"></div>
+          <span class="btn-text">📤 Phân tích File</span>
+        </button>
+
+        <div class="error-box" id="errorUpload"></div>
+
+        <div id="resultSectionUpload" style="display:none">
+          <div class="section-title">Kết quả pipeline</div>
+          <div class="pipeline-steps" id="pipelineStepsUpload"></div>
+          <div class="stats-grid" id="statsGridUpload"></div>
+          <div class="section-title">Signal health</div>
+          <div class="signal-grid" id="signalGridUpload"></div>
+          <hr class="divider" />
+          <div class="section-title">Địa điểm thường đến</div>
+          <div class="loc-list" id="locListUpload"></div>
+          <div class="section-title" id="routeTitleUpload" style="display:none;margin-top:12px">Tuyến đường thường xuyên</div>
+          <div class="route-list" id="routeListUpload"></div>
+        </div>
+
+        <div id="locPlaceholderUpload">
+          <div class="placeholder">
+            <div class="ph-icon">📁</div>
+            <div>Chọn file JSON chứa mảng GpsPoint<br/>và nhấn <b>Phân tích File</b></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ══════════ MAP ══════════ -->
+  <div class="map-wrap">
+    <div id="map"></div>
+
+    <div class="map-header" id="mapHeader">
+      Chọn tham số và nhấn <span>Chạy Pipeline</span>
+    </div>
+
+    <div class="data-badge" id="dataBadge">
+      <span class="db-pill" id="dataPill">—</span>
+    </div>
+
+    <div class="map-legend">
+      <h4>Xếp hạng địa điểm</h4>
+      <div class="legend-row"><div class="legend-dot" style="background:#4f8ef7"></div> #1 — Nhiều nhất</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#7c5bf5"></div> #2</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#34d399"></div> #3</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#fbbf24"></div> #4+</div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.07)">
+        <h4 style="margin-bottom:5px">Dữ liệu thô</h4>
+        <div class="legend-row"><div style="width:24px;height:2px;border-radius:2px;background:#22d3ee;opacity:.8"></div> GPS trước lọc</div>
+        <div class="legend-row"><div style="width:8px;height:8px;border-radius:50%;background:#22d3ee;opacity:.55"></div> Điểm lấy mẫu</div>
+      </div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.07)">
+        <h4 style="margin-bottom:5px">Tuyến đường</h4>
+        <div class="legend-row"><div style="width:24px;height:3px;border-radius:2px;background:#fb923c;opacity:.9"></div> Tuyến #1 (cao nhất)</div>
+        <div class="legend-row"><div style="width:24px;height:2px;border-radius:2px;background:#fbbf24;opacity:.7"></div> Tuyến #2–3</div>
+        <div class="legend-row"><div style="width:24px;height:2px;border-radius:2px;border-top:2px dashed #718096"></div> Tuyến ít hơn</div>
+      </div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.07)">
+        <div class="legend-row" style="color:#4a5568;font-size:10px">🗺️ © OpenStreetMap</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Map ──────────────────────────────────────────────────────
+const map = L.map('map', { center: [21.028, 105.854], zoom: 13, zoomControl: false });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19
+}).addTo(map);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+map.createPane('rawGpsPane');
+map.getPane('rawGpsPane').style.zIndex = 375;
+const rawGpsRenderer = L.canvas({ pane: 'rawGpsPane' });
+
+const COLORS = ['#4f8ef7','#7c5bf5','#34d399','#fbbf24','#f87171','#fb923c','#22d3ee','#e879f9','#a3e635','#f472b6'];
+
+let markers = [], circles = [], polylines = [], rawPreviewLayers = [], currentLocs = [], currentRoutes = [], fileData = null, fileSummary = null;
+let rawPreviewVisible = true;
+let filteredLayerVisible = true;
+let activeTab = 'demo';
+
+// ── Tabs ─────────────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab' + (tab === 'demo' ? 'Demo' : 'Upload')).classList.add('active');
+  document.getElementById('panel' + (tab === 'demo' ? 'Demo' : 'Upload')).classList.add('active');
+}
+
+// ── File upload ───────────────────────────────────────────────
+const uploadZone = document.getElementById('uploadZone');
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+
+function onFileSelected(e) {
+  const file = e.target.files[0];
+  if (file) processFile(file);
+}
+
+function processFile(file) {
+  if (!file.name.endsWith('.json')) {
+    showError('errorUpload', 'Chỉ chấp nhận file .json');
+    return;
+  }
+  showProgress('Đang đọc file…', 10);
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      showProgress('Đang parse JSON…', 50);
+      fileData = JSON.parse(e.target.result);
+      if (!Array.isArray(fileData)) throw new Error('File phải là mảng JSON []');
+      fileSummary = summarizeUploadFile(fileData);
+      showProgress('Hoàn tất!', 100);
+      setTimeout(hideProgress, 800);
+
+      document.getElementById('fileName').textContent = file.name;
+      document.getElementById('fileInfo').textContent =
+        `${fileData.length.toLocaleString()} bản ghi · ${fmtFileSize(file.size)}`;
+      document.getElementById('fileBadge').style.display = 'flex';
+      document.getElementById('uploadZone').style.display = 'none';
+      document.getElementById('runBtnUpload').disabled = false;
+      renderUploadCompareBefore(fileSummary);
+      drawRawGpsPreview(fileData, fileSummary);
+      hideError('errorUpload');
+    } catch (err) {
+      hideProgress();
+      showError('errorUpload', 'Lỗi parse JSON: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function clearFile() {
+  fileData = null;
+  fileSummary = null;
+  document.getElementById('fileBadge').style.display = 'none';
+  document.getElementById('uploadZone').style.display = 'block';
+  document.getElementById('uploadCompare').style.display = 'none';
+  document.getElementById('beforeSampleList').innerHTML = '';
+  document.getElementById('compareBars').innerHTML = '';
+  document.getElementById('mapPreviewNote').innerHTML = '';
+  clearRawPreview();
+  document.getElementById('fileInput').value = '';
+  document.getElementById('runBtnUpload').disabled = true;
+  document.getElementById('resultSectionUpload').style.display = 'none';
+  document.getElementById('locPlaceholderUpload').style.display = 'block';
+  hideError('errorUpload');
+}
+
+function showProgress(label, pct) {
+  document.getElementById('progressWrap').style.display = 'block';
+  document.getElementById('progressLabel').textContent = label;
+  document.getElementById('progressFill').style.width = pct + '%';
+}
+function hideProgress() { document.getElementById('progressWrap').style.display = 'none'; }
+
+function summarizeUploadFile(points) {
+  const validCoords = points.filter(p => Number.isFinite(getLat(p)) && Number.isFinite(getLon(p)));
+  const devices = new Set(points.map(getDeviceId).filter(Boolean));
+  const times = points.map(getPointTime).filter(d => d && !Number.isNaN(d.getTime()));
+  const speeds = points.map(p => toNumber(p.VanToc ?? p.vanToc)).filter(Number.isFinite);
+  const hdops = points.map(getHdop).filter(Number.isFinite);
+  const wifiCount = points.filter(p => p.DuLieuWifi || p.duLieuWifi).length;
+  const badHdopCount = hdops.filter(v => v > 5).length;
+  const latValues = validCoords.map(getLat);
+  const lonValues = validCoords.map(getLon);
+
+  return {
+    total: points.length,
+    validCoords: validCoords.length,
+    invalidCoords: points.length - validCoords.length,
+    deviceCount: devices.size,
+    firstTime: times.length ? new Date(Math.min(...times.map(d => d.getTime()))) : null,
+    lastTime: times.length ? new Date(Math.max(...times.map(d => d.getTime()))) : null,
+    avgSpeed: speeds.length ? speeds.reduce((sum, v) => sum + v, 0) / speeds.length : null,
+    maxSpeed: speeds.length ? Math.max(...speeds) : null,
+    hdopCoverage: points.length ? hdops.length / points.length : 0,
+    badHdopCount,
+    wifiCoverage: points.length ? wifiCount / points.length : 0,
+    latMin: latValues.length ? Math.min(...latValues) : null,
+    latMax: latValues.length ? Math.max(...latValues) : null,
+    lonMin: lonValues.length ? Math.min(...lonValues) : null,
+    lonMax: lonValues.length ? Math.max(...lonValues) : null,
+    sample: points.slice(0, 4)
+  };
+}
+
+function renderUploadCompareBefore(summary) {
+  document.getElementById('uploadCompare').style.display = 'block';
+  document.getElementById('compareStatus').textContent = 'Chưa chạy';
+  document.getElementById('beforeRawCount').textContent = fmtNum(summary.total);
+  document.getElementById('beforeSummary').innerHTML =
+    `${fmtNum(summary.deviceCount)} thiết bị · ${fmtDateRange(summary.firstTime, summary.lastTime)}<br/>` +
+    `Tọa độ hợp lệ ${fmtNum(summary.validCoords)} · WiFi ${fmtPct(summary.wifiCoverage)}`;
+  document.getElementById('afterCompareBox').classList.add('pending');
+  document.getElementById('afterKeptCount').textContent = '—';
+  document.getElementById('afterSummary').textContent = 'Bấm Phân tích File để chạy pipeline.';
+  document.getElementById('compareBars').innerHTML = `
+    <div class="compare-row"><span>HDOP</span><div class="mini-bar"><div class="mini-fill removed" style="width:${clampPct(summary.hdopCoverage ? summary.badHdopCount / summary.total : 0)}%"></div></div><span>${fmtNum(summary.badHdopCount)}</span></div>
+    <div class="compare-row"><span>WiFi</span><div class="mini-bar"><div class="mini-fill" style="width:${clampPct(summary.wifiCoverage)}%"></div></div><span>${fmtPct(summary.wifiCoverage)}</span></div>
+    <div class="compare-row"><span>Tốc độ TB</span><div class="mini-bar"><div class="mini-fill" style="width:${clampPct((summary.avgSpeed || 0) / 100)}%"></div></div><span>${fmtDecimal(summary.avgSpeed)}</span></div>`;
+  document.getElementById('mapPreviewNote').innerHTML =
+    `<b>Bản đồ đang hiển thị GPS thô trước lọc</b><br/>` +
+    `Đường xanh nhạt là quỹ đạo từ file gốc; các điểm mờ là mẫu tọa độ GPS chưa qua HDOP/tốc độ/Kalman.`;
+  renderUploadSample(summary.sample);
+}
+
+function renderUploadCompareAfter(data) {
+  if (!fileSummary) return;
+  const payload = (data.devices && data.devices.length) ? data.devices[0] : data;
+  const removed = (payload.accuracyRemoved || 0) + (payload.speedRemoved || 0);
+  const kept = Math.max((payload.rawCount || fileSummary.total) - removed, 0);
+  const keptRatio = payload.rawCount ? kept / payload.rawCount : 0;
+  const removedRatio = payload.rawCount ? removed / payload.rawCount : 0;
+
+  document.getElementById('compareStatus').textContent = 'Đã lọc';
+  document.getElementById('afterCompareBox').classList.remove('pending');
+  document.getElementById('afterKeptCount').textContent = fmtNum(kept);
+  document.getElementById('afterSummary').innerHTML =
+    `Giữ lại ${fmtPct(keptRatio)} · loại ${fmtNum(removed)} điểm<br/>` +
+    `${fmtNum(payload.stayPointCount)} điểm dừng · ${fmtNum(payload.frequentLocationCount)} địa điểm`;
+  document.getElementById('compareBars').innerHTML = `
+    <div class="compare-row"><span>Giữ lại</span><div class="mini-bar"><div class="mini-fill" style="width:${clampPct(keptRatio)}%"></div></div><span>${fmtPct(keptRatio)}</span></div>
+    <div class="compare-row"><span>Đã loại</span><div class="mini-bar"><div class="mini-fill removed" style="width:${clampPct(removedRatio)}%"></div></div><span>${fmtPct(removedRatio)}</span></div>
+    <div class="compare-row"><span>HDOP xấu</span><div class="mini-bar"><div class="mini-fill removed" style="width:${clampPct((payload.accuracyRemoved || 0) / (payload.rawCount || 1))}%"></div></div><span>${fmtNum(payload.accuracyRemoved)}</span></div>
+    <div class="compare-row"><span>Tốc độ lỗi</span><div class="mini-bar"><div class="mini-fill removed" style="width:${clampPct((payload.speedRemoved || 0) / (payload.rawCount || 1))}%"></div></div><span>${fmtNum(payload.speedRemoved)}</span></div>`;
+}
+
+function renderUploadSample(sample) {
+  const el = document.getElementById('beforeSampleList');
+  el.innerHTML = sample.map((p, idx) => {
+    const lat = getLat(p), lon = getLon(p);
+    const time = getPointTime(p);
+    return `<div class="sample-row">
+      <div class="sample-main">#${idx + 1} ${Number.isFinite(lat) ? lat.toFixed(5) : '—'}, ${Number.isFinite(lon) ? lon.toFixed(5) : '—'}</div>
+      <div class="sample-meta">${time ? fmtDateTime(time) : '—'} · HDOP ${fmtDecimal(getHdop(p))}</div>
+    </div>`;
+  }).join('');
+}
+
+function drawRawGpsPreview(points, summary) {
+  clearMap();
+  clearRawPreview();
+  rawPreviewVisible = true;
+  const coords = points
+    .map(p => ({ lat: getLat(p), lon: getLon(p), time: getPointTime(p) }))
+    .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+    .sort((a, b) => (a.time?.getTime() || 0) - (b.time?.getTime() || 0))
+    .map(p => [p.lat, p.lon]);
+
+  if (!coords.length) {
+    document.getElementById('mapHeader').innerHTML = '<span>0</span> tọa độ hợp lệ trong file';
+    return;
+  }
+
+  const pathCoords = sampleArray(coords, 1800);
+  const pointCoords = sampleArray(coords, 900);
+  const rawPath = L.polyline(pathCoords, {
+    pane: 'rawGpsPane',
+    renderer: rawGpsRenderer,
+    color: '#22d3ee',
+    weight: 2,
+    opacity: 0.58,
+    lineCap: 'round',
+    lineJoin: 'round'
+  }).addTo(map);
+  rawPreviewLayers.push(rawPath);
+
+  pointCoords.forEach((latLng) => {
+    const dot = L.circleMarker(latLng, {
+      pane: 'rawGpsPane',
+      renderer: rawGpsRenderer,
+      radius: 2,
+      stroke: false,
+      fillColor: '#22d3ee',
+      fillOpacity: 0.34
+    }).addTo(map);
+    rawPreviewLayers.push(dot);
+  });
+
+  map.fitBounds(L.latLngBounds(coords), { padding:[50,50], maxZoom:15 });
+  document.getElementById('mapHeader').innerHTML =
+    `<span>${fmtNum(summary.total)}</span> điểm GPS thô trước lọc · hiển thị <span>${fmtNum(pointCoords.length)}</span> điểm mẫu`;
+  updateRawLayerToggle();
+  setDataBadge(true);
+}
+
+// ── Run demo ─────────────────────────────────────────────────
+async function runDemo() {
+  const btn  = document.getElementById('runBtnDemo');
+  const days = document.getElementById('daysInput').value  || 7;
+  const seed = document.getElementById('seedInput').value  || 42;
+  setBtnLoading(btn, true);
+  hideError('errorDemo');
+
+  try {
+    clearRawPreview();
+    const res = await fetch(`/api/demo?days=${days}&seed=${seed}`);
+    if (!res.ok) throw new Error(`Server ${res.status}: ${await res.text()}`);
+    const data = await res.json();
+    renderResult(data, 'demo');
+    setDataBadge(false);
+  } catch (e) {
+    showError('errorDemo', e.message);
+  } finally {
+    setBtnLoading(btn, false);
+  }
+}
+
+// ── Run upload ────────────────────────────────────────────────
+async function runUpload() {
+  if (!fileData) return;
+  const btn = document.getElementById('runBtnUpload');
+  setBtnLoading(btn, true);
+  hideError('errorUpload');
+
+  try {
+    showProgress(`Đang gửi ${fileData.length.toLocaleString()} bản ghi…`, 30);
+    const res = await fetch('/api/frequent-places', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(fileData)
+    });
+    showProgress('Đang xử lý pipeline…', 80);
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Server ${res.status}: ${txt}`);
+    }
+    const data = await res.json();
+    showProgress('Hoàn tất!', 100);
+    setTimeout(hideProgress, 800);
+    renderResult(data, 'upload');
+    renderUploadCompareAfter(data);
+    setDataBadge(true);
+  } catch (e) {
+    hideProgress();
+    showError('errorUpload', e.message);
+  } finally {
+    setBtnLoading(btn, false);
+  }
+}
+
+// ── Render results ────────────────────────────────────────────
+function renderResult(data, mode) {
+  // API tra ve AnalyzeResponse { deviceCount, devices[] } — lay device dau tien de hien thi
+  const payload = (data.devices && data.devices.length) ? data.devices[0] : data;
+  data = payload;
+  clearMap();
+  filteredLayerVisible = true;
+  const locs = data.frequentLocations || [];
+  const removed = (data.accuracyRemoved || 0) + (data.speedRemoved || 0);
+  const locList  = document.getElementById(mode === 'demo' ? 'locListDemo' : 'locListUpload');
+  const rsSection = document.getElementById(mode === 'demo' ? 'resultSection' : 'resultSectionUpload');
+  const phSection = document.getElementById(mode === 'demo' ? 'locPlaceholderDemo' : 'locPlaceholderUpload');
+  const stepsEl  = document.getElementById(mode === 'demo' ? 'pipelineSteps' : 'pipelineStepsUpload');
+  const statsEl  = document.getElementById(mode === 'demo' ? 'statsGrid' : 'statsGridUpload');
+  const signalEl = document.getElementById(mode === 'demo' ? 'signalGrid' : 'signalGridUpload');
+  const signalHealth = data.signalHealth || {};
+
+  // Pipeline steps
+  stepsEl.innerHTML = `
+    <div class="pipeline-step neutral"><span class="ps-icon">📡</span><span class="ps-label">Điểm GPS thô</span><span class="ps-val" style="color:var(--accent)">${fmtNum(data.rawCount)}</span></div>
+    <div class="pipeline-step removed"><span class="ps-icon">🔇</span><span class="ps-label">Lọc HDOP xấu</span><span class="ps-val" style="color:var(--danger)">−${fmtNum(data.accuracyRemoved)}</span></div>
+    <div class="pipeline-step removed"><span class="ps-icon">⚡</span><span class="ps-label">Lọc tốc độ bất thường</span><span class="ps-val" style="color:var(--danger)">−${fmtNum(data.speedRemoved)}</span></div>
+    <div class="pipeline-step neutral"><span class="ps-icon">〰️</span><span class="ps-label">Làm mượt Kalman</span><span class="ps-val" style="color:var(--muted)">${fmtNum(data.rawCount - removed)}</span></div>
+    <div class="pipeline-step kept"><span class="ps-icon">📌</span><span class="ps-label">Điểm dừng phát hiện</span><span class="ps-val" style="color:var(--warn)">${fmtNum(data.stayPointCount)}</span></div>
+    <div class="pipeline-step kept"><span class="ps-icon">🏠</span><span class="ps-label">Địa điểm thường (DBSCAN)</span><span class="ps-val" style="color:var(--success)">${fmtNum(data.frequentLocationCount)}</span></div>
+    <div class="pipeline-step kept" style="border-left-color:var(--orange)"><span class="ps-icon">🛣️</span><span class="ps-label">Tuyến đường thường xuyên</span><span class="ps-val" style="color:var(--orange)">${fmtNum(data.frequentRouteCount)}</span></div>`;
+
+
+  // Stats (4 cards + route)
+  const routes = data.frequentRoutes || [];
+  statsEl.innerHTML = `
+    <div class="stat-card"><div class="stat-val c-blue">${fmtNum(data.rawCount)}</div><div class="stat-lbl">Điểm thô</div></div>
+    <div class="stat-card"><div class="stat-val c-red">${fmtNum(removed)}</div><div class="stat-lbl">Bị loại</div></div>
+    <div class="stat-card"><div class="stat-val c-yellow">${fmtNum(data.stayPointCount)}</div><div class="stat-lbl">Điểm dừng</div></div>
+    <div class="stat-card"><div class="stat-val c-green">${fmtNum(data.frequentLocationCount)}</div><div class="stat-lbl">Địa điểm</div></div>
+    <div class="stat-card" style="grid-column:span 2"><div class="stat-val" style="color:var(--orange)">${fmtNum(routes.length)}</div><div class="stat-lbl">Tuyến đường thường xuyên</div></div>`;
+
+  signalEl.innerHTML = `
+    <div class="signal-card">
+      <div class="signal-label">WiFi coverage</div>
+      <div class="signal-value" style="color:var(--accent)">${fmtPct(signalHealth.wifiCoverageRatio)}</div>
+      <div class="signal-sub">Điểm có MacWifi trong buffer</div>
+    </div>
+    <div class="signal-card">
+      <div class="signal-label">Radio stability</div>
+      <div class="signal-value" style="color:var(--accent2)">${fmtPct(signalHealth.radioStabilityScore)}</div>
+      <div class="signal-sub">Ổn định MaCell/TAC theo device</div>
+    </div>
+    <div class="signal-card">
+      <div class="signal-label">Dominant cell / TAC</div>
+      <div class="signal-value" style="font-size:12px;line-height:1.35">${signalHealth.dominantMaCell || '—'} / ${signalHealth.dominantTac || '—'}</div>
+      <div class="signal-sub">${fmtNum(signalHealth.uniqueCellCount)} cell · ${fmtNum(signalHealth.uniqueTacCount)} TAC</div>
+    </div>
+    <div class="signal-card">
+      <div class="signal-label">Stay confidence</div>
+      <div class="signal-value" style="color:var(--success)">${fmtPct(signalHealth.averageStayConfidence)}</div>
+      <div class="signal-sub">Signal quality ${fmtPct(signalHealth.averageSignalQualityScore)}</div>
+    </div>`;
+
+  rsSection.style.display = 'block';
+  phSection.style.display = 'none';
+
+  document.getElementById('mapHeader').innerHTML =
+    `<span>${locs.length}</span> địa điểm — thuật toán <span>tự động</span>`;
+
+  if (locs.length === 0) {
+    locList.innerHTML = `<div class="placeholder"><div class="ph-icon">😶</div><div>Không tìm thấy địa điểm thường đến<br/>Thử tăng số ngày hoặc đổi profile phương tiện</div></div>`;
+    updateFilteredLayerToggle();
+    return;
+  }
+
+  locList.innerHTML = '';
+  const bounds = [];
+
+  locs.forEach((loc, i) => {
+    const color = COLORS[Math.min(i, COLORS.length - 1)];
+    const rank = i + 1;
+
+    // Marker
+    const iconHtml = `<div style="width:30px;height:30px;border-radius:50%;background:${color};border:2.5px solid rgba(255,255,255,0.85);box-shadow:0 3px 10px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff;position:relative;">
+      ${rank}
+      <div style="position:absolute;inset:-5px;border-radius:50%;background:${color};opacity:0.2;animation:pulse-ring 2s ease-out ${i*0.3}s infinite;pointer-events:none;"></div>
+    </div>`;
+    const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [30,30], iconAnchor: [15,15], popupAnchor: [0,-18] });
+    const marker = L.marker([loc.lat, loc.lon], { icon })
+      .addTo(map)
+      .bindTooltip(buildTooltip(loc, rank, color), { className:'custom-tooltip', permanent:false, direction:'top', offset:[0,-16] });
+    marker.on('click', () => focusLoc(i));
+    markers.push(marker);
+
+    // Circle
+    const circle = L.circle([loc.lat, loc.lon], {
+      radius: 100, color, fillColor: color, fillOpacity: 0.07, weight: 1.5, opacity: 0.35, dashArray: '5 5'
+    }).addTo(map);
+    circles.push(circle);
+    bounds.push([loc.lat, loc.lon]);
+
+    // Sidebar card
+    const card = document.createElement('div');
+    card.className = 'loc-card';
+    card.id = `lc-${mode}-${i}`;
+    const firstDate = loc.firstSeen ? fmtDate(loc.firstSeen) : '—';
+    const lastDate  = loc.lastSeen  ? fmtDate(loc.lastSeen)  : '—';
+    card.innerHTML = `
+      <div class="loc-header">
+        <div class="loc-badge" style="background:${color}">${rank}</div>
+        <div>
+          <div class="loc-name">${loc.label || `Địa điểm #${rank}`}</div>
+          <div class="loc-coords">${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</div>
+        </div>
+      </div>
+      <div class="loc-meta">
+        <div class="loc-chip">📍 <b>${loc.visitCount}</b> lần</div>
+        <div class="loc-chip">⏱ <b>${fmtDwell(loc.totalDwellMinutes)}</b></div>
+        <div class="loc-chip">📅 <b>${firstDate}</b>→<b>${lastDate}</b></div>
+      </div>
+      <div class="loc-signal">
+        <div class="signal-mini">
+          <div class="signal-mini-label">Confidence</div>
+          <div class="signal-mini-value">${fmtPct(loc.averageStayConfidence)}</div>
+        </div>
+        <div class="signal-mini">
+          <div class="signal-mini-label">Signal quality</div>
+          <div class="signal-mini-value">${fmtPct(loc.signalQualityScore)}</div>
+        </div>
+        <div class="signal-mini">
+          <div class="signal-mini-label">MaCell</div>
+          <div class="signal-mini-value">${loc.dominantMaCell || '—'}</div>
+        </div>
+        <div class="signal-mini">
+          <div class="signal-mini-label">TAC</div>
+          <div class="signal-mini-value">${loc.dominantTac || '—'}</div>
+        </div>
+      </div>`;
+    card.addEventListener('click', () => focusLoc(i));
+    locList.appendChild(card);
+  });
+
+  currentLocs  = locs;
+  currentRoutes = routes;
+
+  if (bounds.length) map.fitBounds(bounds, { padding:[60,60], maxZoom:15 });
+
+  // ── Vẽ tuyến đường ──────────────────────────────────────────
+  const routeList  = document.getElementById(mode === 'demo' ? 'routeListDemo' : 'routeListUpload');
+  const routeTitle = document.getElementById(mode === 'demo' ? 'routeTitleDemo' : 'routeTitleUpload');
+
+  routeList.innerHTML = '';
+  if (routes.length > 0) {
+    routeTitle.style.display = 'block';
+    routes.forEach((route, ri) => {
+      // Màu polyline: cam đậm cho tuyến đầu, nhạt dần
+      const isTop    = ri === 0;
+      const opacity  = Math.max(0.35, 1.0 - ri * 0.12);
+      const weight   = Math.max(2, 5 - ri);
+      const routeColor = ri === 0 ? '#fb923c' : ri < 3 ? '#fbbf24' : '#94a3b8';
+      const dashArray  = ri < 2 ? null : '6 5';
+
+      // Polyline từ path waypoints
+      if (route.path && route.path.length >= 2) {
+        const latLngs = route.path.map(p => [p[0], p[1]]);
+        const polyline = L.polyline(latLngs, {
+          color:     routeColor,
+          weight,
+          opacity,
+          dashArray,
+          lineJoin:  'round',
+          lineCap:   'round'
+        }).addTo(map);
+
+        polyline.bindTooltip(
+          `<div class="tt-title" style="color:${routeColor}">🛣️ Tuyến #${ri+1}</div>
+           <div class="tt-row">🔄 Tần suất: <b>${route.frequency} lần</b></div>
+           <div class="tt-row">📍 Điểm đi: <b>#${route.fromClusterId}</b> → Điểm đến: <b>#${route.toClusterId}</b></div>
+           <div class="tt-row">🗂 Waypoints: <b>${route.totalPathPoints}</b></div>`,
+          { className:'custom-tooltip', sticky: true }
+        );
+
+        polyline.on('click', () => highlightRoute(ri, mode));
+        polylines.push(polyline);
+      }
+
+      // Route card trong sidebar
+      const fromLoc = locs.find(l => l.clusterId === route.fromClusterId);
+      const toLoc   = locs.find(l => l.clusterId === route.toClusterId);
+      const fromName = fromLoc?.label || `Địa điểm #${locs.indexOf(fromLoc)+1}`;
+      const toName   = toLoc?.label   || `Địa điểm #${locs.indexOf(toLoc)+1}`;
+      const fromColor = COLORS[Math.min(locs.indexOf(fromLoc), COLORS.length-1)] || '#94a3b8';
+      const toColor   = COLORS[Math.min(locs.indexOf(toLoc),   COLORS.length-1)] || '#94a3b8';
+
+      const card = document.createElement('div');
+      card.className = 'route-card';
+      card.id = `rc-${mode}-${ri}`;
+      card.innerHTML = `
+        <div class="route-header">
+          <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${fromColor};flex-shrink:0"></span>
+          <span class="route-arrow">→</span>
+          <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${toColor};flex-shrink:0"></span>
+          <span class="route-label">${fromName} → ${toName}</span>
+          <span class="route-freq">${route.frequency}×</span>
+        </div>
+        <div class="route-meta">
+          <div class="route-chip">🛣️ <b>${route.path?.length || 0}</b> waypoints</div>
+          <div class="route-chip">📍 Cụm <b>#${route.fromClusterId}→#${route.toClusterId}</b></div>
+          <div class="route-chip">📶 Radio <b>${fmtPct(route.radioContinuityScore)}</b></div>
+          <div class="route-chip">🎯 Conf <b>${fmtPct(route.confidence)}</b></div>
+        </div>`;
+      card.addEventListener('click', () => highlightRoute(ri, mode));
+      routeList.appendChild(card);
+    });
+  } else {
+    routeTitle.style.display = 'none';
+  }
+
+  updateFilteredLayerToggle();
+
+  // Animate cards
+  document.querySelectorAll(`#${locList.id} .loc-card`).forEach((c, i) => {
+    c.style.cssText = 'opacity:0;transform:translateY(8px)';
+    setTimeout(() => { c.style.cssText = 'transition:opacity .3s,transform .3s;opacity:1;transform:none'; }, i*55);
+  });
+}
+
+let activeLocIdx = -1, activeRouteIdx = -1;
+function focusLoc(idx) {
+  document.querySelectorAll('.loc-card').forEach(c => c.classList.remove('active'));
+  activeLocIdx = idx;
+  const cardId = `lc-${activeTab}-${idx}`;
+  document.getElementById(cardId)?.classList.add('active');
+  document.getElementById(cardId)?.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  const loc = currentLocs[idx];
+  if (loc) { map.setView([loc.lat, loc.lon], 16, { animate:true, duration:0.6 }); markers[idx]?.openTooltip(); }
+}
+
+function highlightRoute(ri, mode) {
+  document.querySelectorAll('.route-card').forEach(c => c.classList.remove('active'));
+  activeRouteIdx = ri;
+  const cardId = `rc-${mode}-${ri}`;
+  document.getElementById(cardId)?.classList.add('active');
+  document.getElementById(cardId)?.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  // Highlight polyline
+  polylines.forEach((pl, i) => {
+    pl.setStyle({ opacity: i === ri ? 1.0 : 0.2, weight: i === ri ? 6 : 2 });
+  });
+  // Zoom đến tuyến đường
+  const route = currentRoutes[ri];
+  if (route?.path?.length >= 2) {
+    const latLngs = route.path.map(p => [p[0], p[1]]);
+    map.fitBounds(L.latLngBounds(latLngs), { padding:[40,40], maxZoom:16 });
+  }
+  // Reset highlight sau 3 giây
+  setTimeout(() => {
+    polylines.forEach((pl, i) => {
+      const ri2 = i;
+      pl.setStyle({
+        opacity: Math.max(0.35, 1.0 - ri2 * 0.12),
+        weight:  Math.max(2, 5 - ri2)
+      });
+    });
+  }, 3000);
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function clearMap() {
+  markers.forEach(m => m.remove());
+  circles.forEach(c => c.remove());
+  polylines.forEach(p => p.remove());
+  markers = []; circles = []; polylines = [];
+  filteredLayerVisible = true;
+  updateFilteredLayerToggle();
+}
+
+function clearRawPreview() {
+  rawPreviewLayers.forEach(layer => layer.remove());
+  rawPreviewLayers = [];
+  rawPreviewVisible = true;
+  updateRawLayerToggle();
+}
+
+function toggleRawGpsLayer() {
+  if (!rawPreviewLayers.length) return;
+  rawPreviewVisible = !rawPreviewVisible;
+  rawPreviewLayers.forEach(layer => {
+    if (rawPreviewVisible) {
+      layer.addTo(map);
+    } else {
+      layer.remove();
+    }
+  });
+  updateRawLayerToggle();
+}
+
+function updateRawLayerToggle() {
+  const btn = document.getElementById('rawLayerToggle');
+  if (!btn) return;
+  btn.disabled = rawPreviewLayers.length === 0;
+  btn.textContent = rawPreviewVisible ? 'Ẩn GPS thô' : 'Hiện GPS thô';
+  btn.classList.toggle('off', !rawPreviewVisible);
+}
+
+function toggleFilteredLayer() {
+  const layers = [...markers, ...circles, ...polylines];
+  if (!layers.length) return;
+  filteredLayerVisible = !filteredLayerVisible;
+  layers.forEach(layer => {
+    if (filteredLayerVisible) {
+      layer.addTo(map);
+    } else {
+      layer.remove();
+    }
+  });
+  updateFilteredLayerToggle();
+}
+
+function updateFilteredLayerToggle() {
+  const btn = document.getElementById('filteredLayerToggle');
+  if (!btn) return;
+  const hasFilteredLayers = markers.length + circles.length + polylines.length > 0;
+  btn.disabled = !hasFilteredLayers;
+  btn.textContent = filteredLayerVisible ? 'Ẩn đã lọc' : 'Hiện đã lọc';
+  btn.classList.toggle('off', !filteredLayerVisible);
+}
+
+function sampleArray(items, maxCount) {
+  if (items.length <= maxCount) return items;
+  const step = Math.ceil(items.length / maxCount);
+  const sampled = [];
+  for (let i = 0; i < items.length; i += step) sampled.push(items[i]);
+  if (sampled[sampled.length - 1] !== items[items.length - 1]) sampled.push(items[items.length - 1]);
+  return sampled;
+}
+
+function setBtnLoading(btn, loading) {
+  btn.disabled = loading;
+  btn.classList.toggle('loading', loading);
+  btn.querySelector('.btn-text').textContent = loading
+    ? (btn.id.includes('Demo') ? 'Đang xử lý…' : 'Đang gửi & xử lý…')
+    : (btn.id.includes('Demo') ? '▶ Chạy Mô phỏng' : '📤 Phân tích File');
+}
+
+function showError(id, msg)  {
+  const el = document.getElementById(id);
+  el.style.display = 'block';
+  el.innerHTML = `⚠️ <b>Lỗi:</b> ${msg}<br/><small>Đảm bảo server đang chạy tại <code>http://localhost:8080</code></small>`;
+}
+function hideError(id) { document.getElementById(id).style.display = 'none'; }
+
+function setDataBadge(isReal) {
+  const badge = document.getElementById('dataBadge');
+  const pill  = document.getElementById('dataPill');
+  badge.style.display = 'block';
+  pill.className = 'db-pill ' + (isReal ? 'real' : 'sim');
+  pill.textContent  = isReal ? '🗃️ Dữ liệu thật' : '🎲 Mô phỏng';
+}
+
+function buildTooltip(loc, rank, color) {
+  return `<div class="tt-title" style="color:${color}">${loc.label || 'Địa điểm #' + rank}</div>
+    <div class="tt-row">📍 Ghé: <b>${loc.visitCount} lần</b></div>
+    <div class="tt-row">⏱ Tổng: <b>${fmtDwell(loc.totalDwellMinutes)}</b></div>
+    <div class="tt-row">🌐 <b>${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}</b></div>
+    <div class="tt-row">📶 Cell/TAC: <b>${loc.dominantMaCell || '—'}</b> / <b>${loc.dominantTac || '—'}</b></div>
+    <div class="tt-row">🎯 Confidence: <b>${fmtPct(loc.averageStayConfidence)}</b> · Signal: <b>${fmtPct(loc.signalQualityScore)}</b></div>
+    ${loc.firstSeen ? `<div class="tt-row">📅 <b>${fmtDate(loc.firstSeen)}</b> → <b>${fmtDate(loc.lastSeen)}</b></div>` : ''}`;
+}
+
+function fmtNum(n) {
+  if (n == null) return '—';
+  return n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n);
+}
+function fmtPct(v) {
+  if (v == null || Number.isNaN(v)) return '—';
+  return `${Math.round(v * 100)}%`;
+}
+function fmtFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(0) + ' KB';
+  return (bytes/1048576).toFixed(1) + ' MB';
+}
+function fmtDecimal(v) {
+  return Number.isFinite(v) ? v.toFixed(1) : '—';
+}
+function fmtDwell(min) {
+  if (!min) return '—';
+  if (min < 60) return min + ' phút';
+  const h = Math.floor(min/60), m = min%60;
+  return m ? `${h}h ${m}p` : `${h}h`;
+}
+function fmtDate(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('vi-VN', { day:'2-digit', month:'2-digit', year:'numeric' });
+}
+function fmtDateTime(date) {
+  return new Date(date).toLocaleString('vi-VN', {
+    day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
+  });
+}
+function fmtDateRange(first, last) {
+  if (!first || !last) return 'không có thời gian';
+  return `${fmtDate(first)}→${fmtDate(last)}`;
+}
+function clampPct(v) {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, Math.round(v * 100)));
+}
+function toNumber(v) {
+  if (v === null || v === undefined || v === '') return NaN;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+}
+function getLat(p) {
+  return toNumber(p.ViDo ?? p.viDo ?? p.lat ?? p.latitude);
+}
+function getLon(p) {
+  return toNumber(p.KinhDo ?? p.kinhDo ?? p.lon ?? p.lng ?? p.longitude);
+}
+function getHdop(p) {
+  return toNumber(p.Hdop ?? p.HDOP ?? p.hdop);
+}
+function getPointTime(p) {
+  const raw = p.ThoiGian ?? p.thoiGian ?? p.time ?? p.timestamp;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function getDeviceId(p) {
+  return p.MaDoiTuong || p.maDoiTuong || p.MaThietBiKichHoat || p.maThietBiKichHoat || p.Imei || p.imei;
+}
+
+// ── Keyframes ────────────────────────────────────────────────
+document.head.insertAdjacentHTML('beforeend', `<style>
+  @keyframes pulse-ring {
+    0%   { transform: scale(1); opacity: 0.5; }
+    100% { transform: scale(2.8); opacity: 0; }
+  }
+</style>`);
+
+// Enter shortcut
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (activeTab === 'demo' && !document.getElementById('runBtnDemo').disabled) runDemo();
+  if (activeTab === 'upload' && !document.getElementById('runBtnUpload').disabled) runUpload();
+});
+</script>
+</body>
+</html>

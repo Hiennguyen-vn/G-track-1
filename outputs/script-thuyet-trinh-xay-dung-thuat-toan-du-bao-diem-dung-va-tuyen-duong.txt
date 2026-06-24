@@ -1,0 +1,161 @@
+KỊCH BẢN THUYẾT TRÌNH
+Chủ đề: Xây dựng thuật toán dự báo điểm dừng và tuyến đường di chuyển thường xuyên
+
+Slide 1 - Trang bìa
+Kính thưa anh/chị, hôm nay em xin trình bày kết quả triển khai hệ thống G-track với chủ đề "Xây dựng thuật toán dự báo điểm dừng và tuyến đường di chuyển thường xuyên".
+Mục tiêu của phần việc này là xử lý dữ liệu GPS thô từ thiết bị, từ đó nhận diện được người dùng hoặc phương tiện thường dừng ở đâu, dừng trong bao lâu, và thường di chuyển giữa những địa điểm nào.
+Điểm quan trọng là hệ thống không chỉ dựa vào GPS, mà còn khai thác thêm WiFi, MaCell, TAC để tăng độ tin cậy khi GPS yếu hoặc bị drift.
+
+Slide 2 - Tóm tắt kết quả hoàn thiện
+Về tổng quan, kết quả hoàn thiện của phần thuật toán có thể tóm tắt thành ba nhóm chính.
+Thứ nhất, hệ thống đã hoàn thiện quy trình chuẩn hóa dữ liệu đầu vào. Dữ liệu GPS thô được xử lý qua các bước lọc điểm kém chất lượng, loại outlier chuyển động, giảm drift khi đứng yên và làm mượt quỹ đạo.
+Thứ hai, hệ thống đã xây dựng được thuật toán nhận diện điểm dừng. Thuật toán dựa trên điều kiện bán kính, thời gian lưu lại và tâm cụm trượt, giúp giảm ảnh hưởng của sai lệch GPS cục bộ.
+Thứ ba, từ các điểm dừng đã phát hiện, hệ thống tổng hợp thành địa điểm thường đến và suy luận các cặp di chuyển lặp lại kèm quỹ đạo đại diện.
+Như vậy, kết quả cốt lõi là chuyển dữ liệu GPS thô thành các đầu ra phân tích có cấu trúc: điểm dừng, địa điểm thường đến và tuyến di chuyển lặp lại.
+
+Slide 3 - Bài toán cần giải quyết
+Dữ liệu GPS thực tế thường không sạch. Khi thiết bị ở trong nhà, tầng hầm, khu đô thị nhiều nhà cao tầng hoặc khu vực tín hiệu yếu, GPS có thể bị trôi hoặc nhảy vị trí.
+Nếu chỉ nhìn từng điểm GPS riêng lẻ thì khó kết luận người dùng thực sự dừng ở đâu.
+Do đó bài toán là biến dữ liệu thô thành thông tin có ý nghĩa: điểm dừng, địa điểm thường đến và tuyến di chuyển lặp lại.
+Yêu cầu của hệ thống là thuật toán phải giải thích được, đủ rõ cho báo cáo quản lý và đủ cụ thể để đội kỹ thuật kiểm chứng.
+
+Slide 4 - Kiến trúc hệ thống hiện tại
+Ở slide này em trình bày lại đúng kiến trúc hiện tại của hệ thống.
+Hệ thống có một pipeline phân tích đầy đủ: từ raw GPS, qua các bước filter, phát hiện staypoint, gom frequent location, suy luận frequent route và lưu database.
+Bên cạnh đó có một luồng ingest gần thời gian thực. Luồng này nhận điểm GPS theo device, lưu vào session buffer và có thể phát hiện staypoint online khi thiết bị rời khỏi cụm đang mở.
+Điểm cần nói rõ là streaming hiện chưa phải một pipeline phân tích đầy đủ độc lập. Frequent location và route trong luồng streaming chỉ có sau khi gọi recompute, lúc đó hệ thống chạy lại pipeline đầy đủ trên buffer của device.
+
+Slide 5 - Luồng thuật toán batch đã hoàn thiện
+Đây là pipeline batch chính.
+Đầu vào là dữ liệu GPS thô. Trước tiên hệ thống lọc nhiễu theo HDOP, tốc độ, gia tốc và heading để loại các điểm bất thường.
+Sau đó dữ liệu được làm mượt bằng Kalman và lọc drift khi thiết bị đứng yên.
+Tiếp theo, thuật toán phát hiện staypoint dựa trên điều kiện không gian và thời gian.
+Các staypoint sau đó được gom cụm bằng DBSCAN để tạo địa điểm thường đến.
+Cuối cùng, hệ thống suy luận tuyến thường đi ở mức cặp địa điểm A đến B và đường GPS đại diện.
+
+Slide 6 - Nhận diện điểm dừng: staypoint
+Đây là phần lõi của bài toán.
+Thuật toán sắp xếp các điểm GPS theo thời gian, chọn một điểm neo, sau đó mở rộng cụm nếu điểm tiếp theo còn nằm trong bán kính cho phép.
+Công thức tổng quát là: nếu khoảng cách từ điểm đến centroid nhỏ hơn hoặc bằng R, và thời gian lưu lại lớn hơn hoặc bằng T, thì tạo staypoint.
+Trong cấu hình demo hiện tại, R là 80 mét, T là 15 phút, HDOP tối đa là 5, tốc độ tối đa là 30 mét/giây. Với DBSCAN, eps là 100 mét và minPts là 2.
+Các tham số này chưa cố định cho mọi môi trường; khi có dữ liệu thực địa, ta sẽ tuning lại theo loại phương tiện và đặc thù khu vực.
+
+Slide 7 - Chi tiết thuật toán Stay Point Detection
+Ở slide này em đi sâu hơn vào cách thuật toán được triển khai trong source code.
+Đầu vào của `StayPointDetector` là danh sách GPS đã qua các bước lọc nhiễu và làm mượt. Thuật toán không xử lý trực tiếp dữ liệu raw ngay từ đầu.
+Sau khi sắp xếp điểm theo thời gian, hệ thống lấy một điểm làm anchor, rồi xét các điểm tiếp theo. Nếu điểm mới vẫn nằm trong bán kính R thì tiếp tục giữ trong cụm.
+Khi gặp điểm ra khỏi bán kính, hệ thống kiểm tra thời gian từ điểm đầu đến điểm cuối cụm. Nếu thời gian này lớn hơn hoặc bằng T thì tạo một `StayPoint`.
+Mỗi `StayPoint` không chỉ có lat/lon, thời gian đến và rời đi, mà còn có dwell time, số điểm trong cụm, confidence, WiFi fingerprint, MaCell và TAC.
+Điểm cần nhấn mạnh là DBSCAN ở bước sau gom cụm trên các `StayPoint`, không gom trực tiếp toàn bộ GPS raw.
+
+Slide 8 - Pipeline hoàn chỉnh để phát hiện staypoint
+Ở phần này em mở rộng cách nhìn từ một thuật toán detect đơn lẻ thành một pipeline hoàn chỉnh.
+Để xác định staypoint có ý nghĩa, hệ thống cần tích lũy dữ liệu theo thời gian. Với dữ liệu ít nhất vài ngày, hệ thống có thể thấy mẫu dừng ban đầu; với khoảng một đến hai tuần, insight về thói quen sẽ ổn định hơn.
+Pipeline gồm các bước: tích lũy GPS theo device, lọc nhiễu và làm mượt, detect staypoint, gom thành nơi thường đến, cập nhật khi có dữ liệu ngày mới và cuối cùng sinh insight.
+Khi có dữ liệu ngày mới, hệ thống không chỉ chạy lại để ra kết quả cũ, mà cần xem staypoint mới có trùng nơi cũ hay là một nơi mới phát sinh.
+Đây là hướng giúp hệ thống dần hiểu lịch sử dừng, tần suất ghé, khung giờ đến/rời và thời gian lưu trú của từng người.
+
+Slide 9 - Cập nhật staypoint khi có dữ liệu ngày mới
+Sau khi có các staypoint ban đầu, dữ liệu mới mỗi ngày sẽ được dùng để làm giàu insight.
+Ví dụ, nếu ngày mới phát sinh một điểm dừng gần nhà hoặc công ty cũ, hệ thống cộng thêm lượt ghé và cập nhật thời gian lưu trú.
+Nếu điểm dừng mới nằm xa các nơi cũ và xuất hiện lặp lại, hệ thống có thể xem đó là một staypoint mới.
+Cách này giúp phát hiện thay đổi như đổi nơi làm việc, phát sinh nơi nhận thuốc định kỳ, hoặc một người gần như chỉ có staypoint ở nhà.
+Điểm quan trọng là staypoint không chỉ là tọa độ, mà còn là lịch sử hành vi theo thời gian.
+
+Slide 10 - Từ staypoint đến thói quen và bất thường
+Từ các staypoint đã tích lũy, hệ thống có thể phân tích thói quen di chuyển.
+Ví dụ đơn giản là một người ngày thường xuất phát từ nhà đến công ty hoặc trường vào một khung giờ nhất định, ở lại nhiều giờ, rồi rời đi. Cuối tuần có thể chủ yếu ở staypoint nhà.
+Với người nhận thuốc, hệ thống có thể phát hiện việc định kỳ đi từ nhà đến điểm nhận thuốc vào một số ngày hoặc khung giờ lặp lại.
+Với người làm tự do, một vài tuần có thể xuất hiện pattern đi từ nhà đến một nơi làm việc; sau đó đổi sang staypoint mới nếu họ đổi nơi làm.
+Từ đó có thể phát hiện bất thường: xuất hiện staypoint lạ trong khung giờ thường ở công ty cũ, ngủ lại nơi khác, đến muộn, rời sớm hoặc thay đổi thời gian lưu trú mạnh.
+
+Slide 11 - Gom cụm địa điểm thường đến
+Điểm cần nhấn mạnh là DBSCAN không chạy trực tiếp trên toàn bộ GPS raw. DBSCAN chạy trên danh sách staypoint đã được lọc, làm mượt và tính confidence.
+Trong bước này, GPS dùng để xác định vị trí không gian.
+WiFi fingerprint giúp nhận diện cùng một địa điểm trong nhà hoặc khi GPS drift.
+MaCell hay Cell ID là tín hiệu mạng di động, hỗ trợ khi GPS yếu hoặc mất tín hiệu.
+TAC giúp nhận diện vùng mạng di động tương đối ổn định, còn radio continuity giúp kiểm tra tính liên tục của hành trình.
+Kết quả là frequent location cluster, kèm số lần ghé, thời gian lưu trú, first/last seen và tín hiệu dominant.
+
+Slide 12 - Nhận diện tuyến thường đi: OD transition + trajectory
+Ở phần tuyến, em trình bày chặt chẽ theo năng lực hiện tại của hệ thống.
+Hệ thống hiện nhận diện frequent OD transition, tức là người dùng thường đi từ địa điểm A sang địa điểm B.
+Đồng thời hệ thống trích được representative trajectory, tức là đường GPS đại diện giữa A và B.
+Ví dụ, hệ thống có thể nói người dùng thường đi từ Nhà đến Cơ quan và có đường GPS đại diện cho hành trình đó.
+Tuy nhiên, em không khẳng định đây đã là road-level route recognition. Để biết chính xác người dùng đi qua tuyến đường nào trên bản đồ giao thông, cần thêm map matching và clustering theo hình dạng route.
+
+Slide 13 - Phạm vi xử lý gần thời gian thực hiện tại
+Với phần gần thời gian thực, hệ thống hiện xử lý đến mức ingest và session theo thiết bị.
+Cụ thể, API có thể nhận từng điểm GPS hoặc batch nhỏ theo deviceId. Các điểm này được lưu vào buffer trong bộ nhớ, có TTL và có cơ chế chống trùng lặp.
+Online staypoint detector có thể phát hiện một điểm dừng khi thiết bị rời khỏi cụm đang mở.
+Tuy nhiên, frequent location và frequent route chưa được sinh liên tục theo từng điểm ingest. Khi cần kết quả tổng hợp, hệ thống gọi recompute để chạy lại pipeline đầy đủ trên buffer.
+Việc lưu xuống database cũng là tùy chọn, chỉ thực hiện khi recompute với tham số persist.
+
+Slide 14 - Benchmark demo: hệ thống chạy được end-to-end
+Đây là slide bổ sung để chứng minh hệ thống đã chạy end-to-end.
+Em chạy demo local với seed cố định, dữ liệu mô phỏng 7 ngày, tổng cộng 60.480 điểm GPS.
+Trong quá trình xử lý, hệ thống loại 1.826 điểm do HDOP lớn hơn 5 và loại 61 điểm speed outlier với ngưỡng tốc độ lớn hơn 30 mét/giây.
+Kết quả phát hiện được 31 staypoint, gom thành 4 địa điểm thường đến và suy luận được 6 tuyến A đến B.
+Chỉ số nhiễu trung bình giữa các điểm liên tiếp giảm từ 13,37 mét ở dữ liệu thô xuống 10,85 mét sau lọc tầng 1 và còn 3,43 mét sau Kalman.
+Em lưu ý đây là số liệu demo mô phỏng để nghiệm thu kỹ thuật pipeline, chưa phải precision/recall trên dữ liệu thực địa.
+
+Slide 15 - Nghiệm thu các hạng mục đã hoàn thiện
+Slide này chuyển từ liệt kê module sang bảng nghiệm thu.
+Với thuật toán, hệ thống đã có staypoint, DBSCAN và route extraction, bằng chứng là demo result và các test case.
+Với API, hệ thống có batch, streaming và truy vấn location/route đã lưu, bằng chứng là các endpoint chạy được.
+Với dữ liệu, hệ thống có raw, staypoint, location và route, bằng chứng là schema PostgreSQL/PostGIS.
+Với vận hành, hệ thống có session buffer, TTL và idempotency, bằng chứng là ingest thử theo device.
+Với tài liệu, hệ thống có README, báo cáo và test suite, đủ để hướng dẫn chạy và kiểm thử.
+
+Slide 16 - Phạm vi hoàn thiện và phần chưa khẳng định
+Slide này dùng để chốt phạm vi báo cáo một cách thẳng thắn.
+Phần đã hoàn thiện là pipeline xử lý GPS thô thành staypoint, frequent location và OD transition kèm trajectory đại diện.
+Phần đã có nền tảng là streaming ingest theo device, session buffer, chống trùng lặp và phát staypoint incremental.
+Phần cần nói rõ là location và route trong streaming chưa sinh liên tục theo từng điểm. Muốn có kết quả tổng hợp thì vẫn cần recompute trên buffer.
+Phần chưa khẳng định là road-level route recognition, vì hiện chưa có map matching thật.
+Ngoài ra, các số liệu hiện tại là demo mô phỏng; để kết luận chất lượng thuật toán ngoài thực tế thì cần dữ liệu thực địa và precision/recall.
+
+Slide 17 - Đề xuất giai đoạn tiếp theo theo ưu tiên
+Em đề xuất roadmap theo bốn mức ưu tiên.
+P0 là benchmark thực địa: thu thập dữ liệu thật, gán nhãn, đo precision/recall và chốt threshold. Đây nên làm trước để có cơ sở chứng minh các nâng cấp sau.
+P1 là stable location_uuid, giúp định danh cùng một địa điểm ổn định qua nhiều lần chạy.
+P2 là map matching bằng OSRM, Valhalla hoặc GraphHopper để snap tuyến GPS vào mạng đường.
+P3 là route shape clustering, giúp phân biệt nhiều tuyến khác nhau cùng đi từ A đến B.
+Thông điệp chính là hệ thống đã hoàn thiện nền tảng thuật toán và sẵn sàng bước sang giai đoạn kiểm chứng thực địa, hardening và nâng cấp route road-level.
+
+Kết luận ngắn để chốt phần trình bày
+Tóm lại, em đã xây dựng được nền tảng xử lý dữ liệu di chuyển từ GPS thô thành các kết quả có giá trị nghiệp vụ: điểm dừng, địa điểm thường đến và tuyến di chuyển thường xuyên.
+Hệ thống đã có pipeline thuật toán rõ ràng, có API, streaming ingest, lưu trữ và bằng chứng demo end-to-end.
+Phần staypoint và frequent location đã tương đối hoàn thiện cho PoC/pilot. Phần route đã có nền tảng OD transition và representative trajectory, nhưng cần map matching và dữ liệu thực địa để nâng lên mức road-level route recognition.
+
+Slide bổ sung - Vì sao chọn Stay Point Detection làm lõi
+Ở slide này em làm rõ vì sao hệ thống chọn Stay Point Detection làm thuật toán lõi thay vì các hướng khác.
+Nếu chỉ dùng tốc độ hoặc trạng thái đứng yên thì cách làm đơn giản nhưng dễ sai trong các tình huống như kẹt xe, GPS mất tín hiệu hoặc thiết bị chỉ dừng ngắn.
+Nếu dùng DBSCAN trực tiếp trên GPS raw thì có thể gom được vùng có mật độ điểm cao, nhưng dễ lẫn giữa điểm đang di chuyển và điểm thực sự dừng, đồng thời dữ liệu raw thường rất nhiễu.
+Stay Point Detection phù hợp hơn vì kết hợp cả điều kiện không gian và thời gian: thiết bị phải nằm trong một bán kính đủ lâu thì mới tạo điểm dừng.
+Sau khi có StayPoint, DBSCAN mới được dùng ở bước sau để gom các điểm dừng lặp lại thành địa điểm thường đến như nhà, công ty, trường hoặc nơi nhận thuốc.
+Các hướng ML, HMM hoặc deep learning có thể nghiên cứu sau, nhưng hiện tại chưa phù hợp làm lõi vì cần dữ liệu gán nhãn lớn và khó giải thích khi bảo vệ thuật toán.
+Kết luận của slide này là: Stay Point Detection được chọn vì dễ giải thích, phù hợp với dữ liệu GPS hiện tại và bám sát mục tiêu phát hiện điểm dừng; DBSCAN đóng vai trò gom cụm các điểm dừng sau đó.
+
+Slide bổ sung - Kalman Filter dùng để làm mượt quỹ đạo GPS
+Ở slide này em giải thích vai trò của Kalman Filter trong hệ thống.
+Kalman Filter không phải thuật toán trực tiếp quyết định đâu là điểm dừng. Vai trò của nó là bước tiền xử lý để làm mượt chuỗi GPS trước khi đưa vào Stay Point Detection.
+Với dữ liệu GPS thực tế, ngay cả khi người dùng đứng yên, tọa độ vẫn có thể dao động quanh vị trí thật do sai số thiết bị, nhà cao tầng, môi trường trong nhà hoặc tín hiệu yếu.
+Nếu đưa chuỗi GPS nhiễu này vào thuật toán staypoint ngay, hệ thống có thể hiểu nhầm rằng người dùng đang di chuyển nhẹ, hoặc tách một điểm dừng thật thành nhiều điểm dừng nhỏ.
+Kalman Filter xử lý theo hai bước chính: dự đoán vị trí tiếp theo dựa trên trạng thái chuyển động hiện tại, sau đó cập nhật lại dự đoán bằng quan sát GPS mới.
+Kết quả là chuỗi tọa độ sau Kalman ổn định hơn, giảm các dao động nhỏ nhưng vẫn giữ được xu hướng di chuyển tổng thể.
+Trong pipeline của hệ thống, dữ liệu đi theo thứ tự: GPS thô, lọc outlier cơ bản, Kalman smoothing, sau đó mới đến `StayPointDetector`.
+Kết quả demo cho thấy độ nhiễu trung bình giảm từ 13,37 mét ở dữ liệu thô xuống 3,43 mét sau Kalman. Đây là bằng chứng kỹ thuật cho thấy bước làm mượt giúp đầu vào của staypoint ổn định hơn.
+Thông điệp chính của slide này là: Kalman giúp cải thiện chất lượng dữ liệu đầu vào, còn quyết định staypoint vẫn do thuật toán không gian - thời gian thực hiện.
+
+Slide bổ sung - DBSCAN phân cụm staypoint trong bài toán này
+Ở slide này em làm rõ DBSCAN được dùng ở đâu trong bài toán.
+Hệ thống không dùng DBSCAN trực tiếp trên toàn bộ GPS raw, vì GPS raw có rất nhiều điểm nhiễu và cả điểm đang di chuyển. Nếu gom cụm trực tiếp trên raw GPS thì dễ nhầm vùng kẹt xe hoặc đoạn đi chậm thành địa điểm thường đến.
+DBSCAN được dùng sau khi đã có danh sách staypoint. Lúc này mỗi staypoint đại diện cho một lần người dùng thực sự dừng lại đủ lâu tại một khu vực.
+Cách DBSCAN hoạt động là xét mật độ điểm trong không gian. Với mỗi staypoint, thuật toán kiểm tra trong bán kính eps có bao nhiêu staypoint lân cận.
+Nếu số điểm lân cận đạt ngưỡng minPts, các điểm đó tạo thành một cụm. Trong bài toán này, một cụm được hiểu là một địa điểm thường đến.
+Ví dụ, nếu nhiều staypoint nằm gần nhau trong bán kính khoảng 100 mét và xuất hiện nhiều lần, hệ thống có thể gom thành một frequent location như nhà, công ty, trường học hoặc điểm nhận thuốc.
+Các staypoint không đủ số lần lặp lại sẽ được xem như noise hoặc điểm dừng chưa đủ bằng chứng. Đây là cách hệ thống tránh kết luận quá sớm với các điểm ghé qua ngẫu nhiên.
+Trong G-track, feature chính để phân cụm là lat/lon với khoảng cách Haversine. Tham số demo hiện tại là eps bằng 100 mét và minPts bằng 2.
+Sau khi có cụm, hệ thống có thể tính thêm số lần ghé, tổng thời gian lưu trú, first seen, last seen và kết hợp thêm WiFi, MaCell, TAC để tăng độ tin cậy khi GPS bị drift.
+Thông điệp chính của slide này là: Stay Point Detection trả lời câu hỏi “người dùng đã dừng ở đâu và bao lâu”, còn DBSCAN trả lời câu hỏi “những lần dừng nào thực chất là cùng một địa điểm thường đến”.

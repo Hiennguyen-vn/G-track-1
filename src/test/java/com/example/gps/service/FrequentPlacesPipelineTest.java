@@ -28,13 +28,17 @@ class FrequentPlacesPipelineTest {
         double lat = 21.0;
         double lon = 105.0;
 
-        // Lan ghe 1: ~20 phut tai A (120 diem x 10s)
+        // Lan ghe 1: ~20 phut tai A (120 diem x 10s = 1200s)
         addStay(pts, lat, lon, 0, 120);
-        // Di xa
-        pts.add(point(21.02, 105.02, 1300));
-        pts.add(point(21.03, 105.03, 1400));
-        // Lan ghe 2: ~20 phut tai A
-        addStay(pts, lat, lon, 2000, 120);
+
+        // Di chuyen xa: ~5km ra khoi vung 80m trong ~30 phut (du de StayPoint 1 ket thuc)
+        // Them nhieu diem di chuyen de Kalman khong smooth ve A
+        for (int k = 0; k < 18; k++) {
+            pts.add(point(21.01 + k * 0.003, 105.01 + k * 0.003, 1300 + k * 100L));
+        }
+
+        // Lan ghe 2: ~20 phut tai A (bat dau sau 4000s)
+        addStay(pts, lat, lon, 5000, 120);
 
         FrequentPlacesPipeline pipeline =
                 new FrequentPlacesPipeline(FrequentPlacesPipeline.Params.defaults());

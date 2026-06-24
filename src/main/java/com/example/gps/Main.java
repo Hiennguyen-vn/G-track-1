@@ -32,9 +32,9 @@ public class Main {
     private static final LocalDate START_DATE = LocalDate.of(2026, 4, 20); // thu Hai
     private static final int DAYS = 7;
 
-    // Stay-point detection: ban kinh 80m, toi thieu 15 phut
+    // Stay-point detection: ban kinh 80m, toi thieu 3 phut
     private static final double SP_DIST_M = 80.0;
-    private static final long SP_TIME_S = 15 * 60;
+    private static final long SP_TIME_S = 3 * 60;
 
     // Kalman smoother (tien xu ly lam tron nhieu):
     //   - processNoise q (m^2/s^3): lon -> bam sat do; nho -> muot hon
@@ -51,7 +51,7 @@ public class Main {
 
     // DBSCAN: lan can 100m, toi thieu 2 lan ghe de thanh "diem thuong den"
     private static final double DBSCAN_EPS_M = 100.0;
-    private static final int DBSCAN_MIN_PTS = 2;
+    private static final int DBSCAN_MIN_PTS = 1;
 
     private static final Path OUT_DIR = Path.of("data");
     private static final Path RAW_JSON = OUT_DIR.resolve("gps_simulated.json");
@@ -76,7 +76,7 @@ public class Main {
         // 2.3 -> 4) Chay pipeline dung chung (cung logic voi REST API)
         FrequentPlacesPipeline.Params params = new FrequentPlacesPipeline.Params(
                 MAX_HDOP, MAX_SPEED_MPS, KF_PROCESS_NOISE, KF_MEASUREMENT_STD,
-                SP_DIST_M, SP_TIME_S, DBSCAN_EPS_M, DBSCAN_MIN_PTS);
+                SP_DIST_M, SP_TIME_S, DBSCAN_EPS_M, DBSCAN_MIN_PTS, true);
         FrequentPlacesPipeline.Result result = new FrequentPlacesPipeline(params).run(rawPoints);
 
         JsonIO.writePoints(SMOOTHED_JSON, result.smoothed());

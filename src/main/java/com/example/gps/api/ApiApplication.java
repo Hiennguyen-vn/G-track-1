@@ -10,7 +10,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  *
  * <p>LUU Y: API nay chi de demo tren DU LIEU MO PHONG / AN DANH.</p>
  */
-@SpringBootApplication
+@SpringBootApplication(scanBasePackages = "com.example.gps")
 public class ApiApplication {
 
     public static void main(String[] args) {

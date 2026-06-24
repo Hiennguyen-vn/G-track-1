@@ -32,4 +32,14 @@ public final class TestSupport {
         p.setHdop(hdop);
         return p;
     }
+
+    /** Tao GpsPoint kem context WiFi / cell / TAC. */
+    public static GpsPoint point(double lat, double lon, long offsetSeconds, Double hdop,
+                                 String wifiJson, String maCell, String tac) {
+        GpsPoint p = point(lat, lon, offsetSeconds, hdop);
+        p.setDuLieuWifi(wifiJson);
+        p.setMaCell(maCell);
+        p.setTac(tac);
+        return p;
+    }
 }
